@@ -1,0 +1,54 @@
+# Agent-session benchmark: public run 1 (28 Nov 2026)
+
+8 synthetic developers, 40 sessions each over six weeks, in Claude Code's own transcript format (`generate.py`).
+**143 questions** generated from the timelines and checked against the sessions by a second model, by the rules in
+[RULES.md](RULES.md) (24 dropped, each with its reason). Every system read the sessions through its own path and
+answered with the same local model (`daily`, Qwen3.6 35B-A3B). Two blind graders from different model families,
+Gemma 4 26B (local) and Claude Opus, graded every answer (1 / 0.5 / 0) without knowing which system gave it.
+
+| System | Gemma | Claude | Both graders |
+|---|---:|---:|---:|
+| **Synalla D**: passages and facts (extraction v2) | 84 | 85 | **84.3** |
+| Synalla A: passages only (the shipped default for agent sessions) | 81 | 84 | 82.5 |
+| Hermes Agent v0.23.3, its own memory | 78 | 84 | 80.9 |
+| OpenClaw 2026.11.6, its own memory | 76 | 78 | 76.9 |
+
+Differences, both graders pooled, paired bootstrap over questions (10,000 resamples):
+
+| | Difference | 95% interval |
+|---|---:|---|
+| D minus A | +1.7 | −3.1 to +6.5 |
+| D minus Hermes | +3.3 | −1.6 to +8.6 |
+| D minus OpenClaw | +7.3 | 0.0 to +14.9 |
+| A minus Hermes | +1.6 | −4.2 to +7.3 |
+
+By question type (Gemma / Claude):
+
+| Type | n | A | D | Hermes | OpenClaw |
+|---|---:|---:|---:|---:|---:|
+| fact, stated once | 48 | 94/95 | 94/94 | 83/88 | 81/80 |
+| across sessions | 27 | 74/80 | 85/87 | 70/80 | 63/80 |
+| true now, after a change | 28 | 73/75 | 71/71 | 71/80 | 71/75 |
+| when | 19 | 79/82 | 84/84 | 84/87 | 79/74 |
+| preference | 8 | 62/69 | 75/81 | 88/88 | 75/75 |
+| not in the sessions | 13 | 85/81 | 77/77 | 77/77 | 85/85 |
+
+## Reading
+
+- **On developers' work sessions, Synalla, Hermes and OpenClaw are closer than on life sessions.** A, D and Hermes are
+  within noise of each other; only D over OpenClaw reaches the edge of the interval. In the life-session benchmark the
+  gap was about 20 points; here sessions are shorter, more technical and each holds one or two facts, which every
+  system finds.
+- **Facts help on questions across sessions** (D 85/87 against A 74/80) and not on "true now" (71 against 73/75). In
+  the provisional run, extraction v1 dropped technical decisions ("switched from Tokio to async-std") and kept chores;
+  v2 no longer hurts but does not yet help there. Agent sessions are still not fact-extracted by default.
+- Hermes answers fastest (24 minutes for 143 questions against about 2 hours for Synalla on a shared GPU).
+
+## Limits
+
+- The questions were written by a local model from the timelines and checked by another model, not by a person
+  (Serge's decision, 27 Nov). Both graders are models; their 8 disagreements over half a point are in the run folder.
+- Answer styles can reveal the system (Hermes session links, OpenClaw `memory/` notes), so grading is not fully blind.
+- One run, one answering model, temperature as each harness sets it.
+- The sessions, timelines, questions, answers and grades are kept with the run (`runs/public1`, `out/`) and will be
+  published with the set.
