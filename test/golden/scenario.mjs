@@ -384,6 +384,10 @@ export async function run(lib) {
     call('didKeyPublicKey', () => L.didKeyPublicKey(did));
     call('didKeyPublicKey bad', () => L.didKeyPublicKey('did:web:x'));
     call('base58', () => [L.base58encode(new Uint8Array([0, 0, 1, 255])), L.base58decode('2NEpo7TZRRrLZSi2U')]);
+    // ---- request_key (a one-time key per posted need, added 30 Nov 2026) ----
+    const rq = L.buildRequest({ category: 'books', topics: ['reading-method'], at: T0 });
+    call('signRequest', () => { const s = L.signRequest(rq.template, [owner.pk], () => S64('7')); return [s.event.pubkey, s.event.kind, L.verifyEvent(s.event), s.secretKey]; });
+    call('signRequest identity', () => { try { L.signRequest(rq.template, [L.getPublicKey(S64('7'))], () => S64('7')); return 'signed'; } catch (e) { return e.message; } });
   });
   return out;
 }
