@@ -22,7 +22,7 @@
 // Settings live in <home>/config.json; keys live in the OS keychain.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryStore } from './store.ts';
@@ -563,17 +563,23 @@ export async function main(argv: string[], env: Env): Promise<number> {
       case 'setup': {
         // Everything the installer does after copying files, with no questions: create the memory if there is none,
         // switch it on in every agent found, and read the sessions those agents already have.
+        // The installer runs this with no window, so everything also goes to setup.log in the memory's folder.
+        mkdirSync(env.home, { recursive: true });
+        const logFile = join(env.home, 'setup.log');
+        writeFileSync(logFile, `setup ${env.now().toISOString()}\n`);
+        const tee = (w: (s: string) => void) => (s: string) => { w(s); try { appendFileSync(logFile, s); } catch { /* the log is a convenience */ } };
+        const e2: Env = { ...env, out: tee(env.out), err: tee(env.err) };
         const steps: string[] = [];
         if (!existsSync(join(env.home, 'config.json'))) {
-          const code = await main(['init', ...rest.filter(a => a === '--no-embed')], env);
+          const code = await main(['init', ...rest.filter(a => a === '--no-embed')], e2);
           if (code !== 0) return code;
           steps.push('memory created');
         }
-        const connected = await main(['connect'], env);
+        const connected = await main(['connect'], e2);
         steps.push(connected === 0 ? 'agents connected' : 'some agents could not be connected (see above)');
-        const imported = await main(['import'], env);
+        const imported = await main(['import'], e2);
         steps.push(imported === 0 ? 'past sessions read' : 'reading past sessions failed (see above)');
-        env.out(`\nSetup: ${steps.join(', ')}.\n`);
+        e2.out(`\nSetup: ${steps.join(', ')}.\nSETUP DONE\n`);
         return connected === 0 && imported === 0 ? 0 : 1;
       }
       case 'connect':

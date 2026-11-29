@@ -66,7 +66,7 @@ function buildStore(dir, canaryBase) {
   return home;
 }
 
-function runClaude({ model, kase, q, home, cwd, log }) {
+export function runClaude({ model, kase, q, home, cwd, log }) {
   const mcp = join(cwd, '..', 'mcp.json');
   writeFileSync(mcp, JSON.stringify({ mcpServers: { synalla: { command: process.execPath, args: [BIN, 'serve'], env: { SYNALLA_MEMORY_HOME: home } } } }));
   const tools = ['mcp__synalla__recall', 'mcp__synalla__remember', 'mcp__synalla__facts_about', 'mcp__synalla__what_changed'];

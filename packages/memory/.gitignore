@@ -18,3 +18,4 @@ benchmark/circle/*.log
 benchmark/agent-sessions/work/
 benchmark/agent-sessions/runs/
 __pycache__/
+tools/installer/work/
