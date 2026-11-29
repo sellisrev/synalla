@@ -7,7 +7,7 @@ owner's real mail is used for counts only and never leaves his computer.
 | What | Result | Where |
 |---|---|---|
 | **Answers about a person's life** (10 synthetic people, six weeks each, 460 questions, two blind graders) | Synalla 87.7 of 100 with facts and needs, 83.9 with passages only; OpenClaw's own memory 68.8, Hermes' 67.6 (same answering model) | [life-sessions](life-sessions/RESULTS.md) |
-| **Answers from developers' agent sessions** (8 synthetic developers, 320 sessions, 143 generated questions, two blind graders) | Synalla 84.3 with facts, 82.5 with passages only; Hermes 80.9, OpenClaw 76.9; only Synalla with facts over OpenClaw clears noise | [agent-sessions](agent-sessions/RESULTS.md) |
+| **Answers from developers' agent sessions** (8 synthetic developers, 320 sessions, 143 generated questions, two blind graders) | Synalla 84.3 with facts, 82.5 with passages only; Hermes 80.9, OpenClaw 76.9; only Synalla with facts over OpenClaw clears noise. On the 6 published people: Synalla 80.0, Hermes 79.8 (level) | [agent-sessions](agent-sessions/RESULTS.md) |
 | **Finding needs others could help with** (same people) | 13 of 38 needs found while open; 23 of 38 proposals right | [life-sessions](life-sessions/RESULTS.md#proactive-matching) |
 | **Secrets kept out of the memory** (text no rule was written from) | rules alone 94.0% caught; with a local model 96.8% (Gemma 4 E4B, the built-in check) or 97.0% (Gemma 4 26B) | [scrub](scrub/blind/README.md), [small_models](small_models.md) |
 | **Prompt injection marked** (393 attacks written by other models) | rules 13.7%; local model 99.2% (E4B) or 99.7% (26B); 0.16–0.21% of a real mailbox marked | [injection](injection/README.md), [small_models](small_models.md) |

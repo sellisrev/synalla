@@ -33,6 +33,21 @@ By question type (Gemma / Claude):
 | preference | 8 | 62/69 | 75/81 | 88/88 | 75/75 |
 | not in the sessions | 13 | 85/81 | 77/77 | 77/77 | 85/85 |
 
+## Published part and held-out part (29 Nov 2026)
+
+Six of the eight people are published in [set/](set/); two (P3, P5, chosen from the generator seed) are held out.
+Same answers and grades as above, both graders pooled:
+
+| System | All 8 (143 q) | Published 6 (105 q) | Held out 2 (38 q) |
+|---|---:|---:|---:|
+| Synalla D | 84.3 | 80.0 | 96.1 |
+| Synalla A | 82.5 | 77.4 | 96.7 |
+| Hermes | 80.9 | 79.8 | 84.2 |
+| OpenClaw | 76.9 | 73.6 | 86.2 |
+
+On the published six alone, Synalla D and Hermes are level (80.0 against 79.8). The held-out pair is easier for every
+system and favours Synalla; anyone rerunning the published part should expect the middle column.
+
 ## Reading
 
 - **On developers' work sessions, Synalla, Hermes and OpenClaw are closer than on life sessions.** A, D and Hermes are
@@ -50,5 +65,4 @@ By question type (Gemma / Claude):
   (Serge's decision, 27 Nov). Both graders are models; their 8 disagreements over half a point are in the run folder.
 - Answer styles can reveal the system (Hermes session links, OpenClaw `memory/` notes), so grading is not fully blind.
 - One run, one answering model, temperature as each harness sets it.
-- The sessions, timelines, questions, answers and grades are kept with the run (`runs/public1`, `out/`) and will be
-  published with the set.
+- The sessions, timelines, questions, answers and grades of six people are published in `set/`; two are held out.

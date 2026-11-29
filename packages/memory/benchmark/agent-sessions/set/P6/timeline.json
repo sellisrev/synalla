@@ -1,0 +1,319 @@
+{
+ "events": [
+  {
+   "id": "E01",
+   "date": "2026-03-02",
+   "kind": "life",
+   "fact": "Daniel Mensah bought a new Samsung Galaxy S24 Ultra for 12,500 GHS at the Apple Store in East Legon to replace his cracked iPhone 13.",
+   "replaces": null
+  },
+  {
+   "id": "E02",
+   "date": "2026-03-02",
+   "kind": "project",
+   "fact": "Daniel started the 'Project Aegis' fraud detection thesis by initializing a Python 3.12 environment on his laptop.",
+   "replaces": null
+  },
+  {
+   "id": "E03",
+   "date": "2026-03-03",
+   "kind": "project",
+   "fact": "His thesis supervisor, Dr. Ama Osei, scheduled the first progress review meeting for 2026-03-09 at 10:00 AM in the UG Dept Office.",
+   "replaces": null
+  },
+  {
+   "id": "E04",
+   "date": "2026-03-04",
+   "kind": "project",
+   "fact": "Daniel chose the 'XGBoost' library over 'RandomForest' after benchmarking it on the Kaggle credit card fraud dataset with the AI assistant.",
+   "replaces": null
+  },
+  {
+   "id": "E05",
+   "date": "2026-03-04",
+   "kind": "life",
+   "fact": "He booked a dentist appointment for 2026-03-10 at 4:00 PM with Dr. Kwame Mensah at the La General Hospital.",
+   "replaces": null
+  },
+  {
+   "id": "E06",
+   "date": "2026-03-05",
+   "kind": "project",
+   "fact": "At his fintech internship, Daniel integrated the 'Plaid' API for transaction data ingestion with mentor Sarah Kofi.",
+   "replaces": null
+  },
+  {
+   "id": "E07",
+   "date": "2026-03-05",
+   "kind": "life",
+   "fact": "Daniel paid 450 GHS for a 3-month gym membership at the Virgin Active gym in Osu.",
+   "replaces": null
+  },
+  {
+   "id": "E08",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "The AI coding agent flagged a 'MemoryError' in the data preprocessing script due to the 2GB dataset size.",
+   "replaces": null
+  },
+  {
+   "id": "E09",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "Daniel switched the data processing library from 'pandas' to 'polars' to handle memory constraints efficiently.",
+   "replaces": "E08"
+  },
+  {
+   "id": "E10",
+   "date": "2026-03-07",
+   "kind": "life",
+   "fact": "His mother, Mrs. Mensah, called to confirm his attendance at his cousin's wedding on 2026-03-14.",
+   "replaces": null
+  },
+  {
+   "id": "E11",
+   "date": "2026-03-09",
+   "kind": "project",
+   "fact": "Dr. Ama Osei reviewed the thesis proposal and requested the inclusion of 'SMOTE' for class imbalance handling.",
+   "replaces": null
+  },
+  {
+   "id": "E12",
+   "date": "2026-03-09",
+   "kind": "project",
+   "fact": "Daniel implemented the SMOTE algorithm using the 'imbalanced-learn' library based on Dr. Osei's feedback.",
+   "replaces": null
+  },
+  {
+   "id": "E13",
+   "date": "2026-03-10",
+   "kind": "life",
+   "fact": "Daniel visited Dr. Kwame Mensah for his tooth filling, which cost 800 GHS.",
+   "replaces": null
+  },
+  {
+   "id": "E14",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "The fintech lead engineer, Mr. John Mensah (no relation), rejected Daniel's PR for using 'TensorFlow' due to latency issues.",
+   "replaces": null
+  },
+  {
+   "id": "E15",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "Daniel replaced the 'TensorFlow' backend with 'LightGBM' for the production-ready model layer.",
+   "replaces": "E14"
+  },
+  {
+   "id": "E16",
+   "date": "2026-03-12",
+   "kind": "life",
+   "fact": "Daniel bought a 500 GHS airtime bundle from Vodafone to ensure connectivity during his thesis coding sprint.",
+   "replaces": null
+  },
+  {
+   "id": "E17",
+   "date": "2026-03-13",
+   "kind": "project",
+   "fact": "The AI assistant generated a confusion matrix showing a 92% precision rate for the LightGBM model.",
+   "replaces": null
+  },
+  {
+   "id": "E18",
+   "date": "2026-03-14",
+   "kind": "life",
+   "fact": "Daniel attended his cousin's wedding at the Accra International Conference Centre, spending 200 GHS on gifts.",
+   "replaces": null
+  },
+  {
+   "id": "E19",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "Daniel encountered a 'ModuleNotFoundError' for 'shap' when trying to explain model predictions.",
+   "replaces": null
+  },
+  {
+   "id": "E20",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "He installed the 'shap' library via pip to generate SHAP values for feature importance analysis.",
+   "replaces": "E19"
+  },
+  {
+   "id": "E21",
+   "date": "2026-03-17",
+   "kind": "life",
+   "fact": "Daniel met his girlfriend, Akua Mensah, for lunch at the Skybar 25 restaurant for 350 GHS.",
+   "replaces": null
+  },
+  {
+   "id": "E22",
+   "date": "2026-03-18",
+   "kind": "project",
+   "fact": "The fintech team moved the internal API deployment deadline from 2026-03-20 to 2026-03-22 due to server maintenance.",
+   "replaces": null
+  },
+  {
+   "id": "E23",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "Daniel realized his thesis model's recall was only 65%, which is below the required 80% threshold.",
+   "replaces": null
+  },
+  {
+   "id": "E24",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "He adjusted the classification threshold from 0.5 to 0.3 using the AI assistant's suggestion to improve recall.",
+   "replaces": "E23"
+  },
+  {
+   "id": "E25",
+   "date": "2026-03-20",
+   "kind": "life",
+   "fact": "Daniel paid 1,200 GHS for his rent to the landlord, Mr. Boateng, for the month of April.",
+   "replaces": null
+  },
+  {
+   "id": "E26",
+   "date": "2026-03-21",
+   "kind": "project",
+   "fact": "The AI coding agent suggested using 'Optuna' for hyperparameter tuning instead of manual grid search.",
+   "replaces": null
+  },
+  {
+   "id": "E27",
+   "date": "2026-03-22",
+   "kind": "project",
+   "fact": "Daniel deployed the updated fraud detection model to the fintech's staging environment with Sarah Kofi.",
+   "replaces": null
+  },
+  {
+   "id": "E28",
+   "date": "2026-03-23",
+   "kind": "life",
+   "fact": "Daniel bought a new pair of Nike Air Max sneakers for 1,100 GHS at the Nike Store in Accra Mall.",
+   "replaces": null
+  },
+  {
+   "id": "E29",
+   "date": "2026-03-24",
+   "kind": "project",
+   "fact": "Dr. Ama Osei extended the thesis draft submission deadline to 2026-03-27 due to the departmental conference.",
+   "replaces": null
+  },
+  {
+   "id": "E30",
+   "date": "2026-03-25",
+   "kind": "project",
+   "fact": "Daniel found a critical bug where the model failed on null values in the 'transaction_type' column.",
+   "replaces": null
+  },
+  {
+   "id": "E31",
+   "date": "2026-03-25",
+   "kind": "project",
+   "fact": "He fixed the bug by adding a 'fillna' step with the mode value using the AI assistant's code snippet.",
+   "replaces": "E30"
+  },
+  {
+   "id": "E32",
+   "date": "2026-03-26",
+   "kind": "life",
+   "fact": "Daniel called his father, Mr. Mensah Sr., to discuss his graduation plans for a cost of 15 GHS.",
+   "replaces": null
+  },
+  {
+   "id": "E33",
+   "date": "2026-03-27",
+   "kind": "project",
+   "fact": "Daniel submitted the final thesis draft to Dr. Ama Osei via email at 5:00 PM.",
+   "replaces": null
+  },
+  {
+   "id": "E34",
+   "date": "2026-03-28",
+   "kind": "project",
+   "fact": "The fintech team reported a 5% drop in API response time after Daniel's model optimization.",
+   "replaces": null
+  },
+  {
+   "id": "E35",
+   "date": "2026-03-29",
+   "kind": "life",
+   "fact": "Daniel paid 250 GHS for a haircut at the Barber Shop in East Legon.",
+   "replaces": null
+  },
+  {
+   "id": "E36",
+   "date": "2026-03-30",
+   "kind": "project",
+   "fact": "Dr. Ama Osei provided feedback stating the thesis needs a comparison with 'Isolation Forest' baseline.",
+   "replaces": null
+  },
+  {
+   "id": "E37",
+   "date": "2026-03-31",
+   "kind": "project",
+   "fact": "Daniel implemented the 'Isolation Forest' baseline model using the 'scikit-learn' library.",
+   "replaces": null
+  },
+  {
+   "id": "E38",
+   "date": "2026-04-01",
+   "kind": "life",
+   "fact": "Daniel bought a birthday gift for his friend, Kwame Mensah, costing 150 GHS at the Bookworm store.",
+   "replaces": null
+  },
+  {
+   "id": "E39",
+   "date": "2026-04-02",
+   "kind": "project",
+   "fact": "The AI assistant highlighted that the 'Isolation Forest' had a lower F1-score than the LightGBM model.",
+   "replaces": null
+  },
+  {
+   "id": "E40",
+   "date": "2026-04-03",
+   "kind": "life",
+   "fact": "Daniel planned a weekend trip to Cape Coast with Akua Mensah, booking a bus ticket for 80 GHS.",
+   "replaces": null
+  },
+  {
+   "id": "E41",
+   "date": "2026-04-06",
+   "kind": "project",
+   "fact": "Daniel started writing the 'Results and Discussion' chapter of his thesis.",
+   "replaces": null
+  },
+  {
+   "id": "E42",
+   "date": "2026-04-07",
+   "kind": "life",
+   "fact": "Daniel and Akua Mensah arrived in Cape Coast and checked into the Koko Palace Hotel for 600 GHS.",
+   "replaces": null
+  },
+  {
+   "id": "E43",
+   "date": "2026-04-08",
+   "kind": "life",
+   "fact": "They visited the Cape Coast Castle, spending 100 GHS on entrance fees.",
+   "replaces": null
+  },
+  {
+   "id": "E44",
+   "date": "2026-04-09",
+   "kind": "project",
+   "fact": "Daniel realized he needed to add a 'Limitations' section to his thesis after reading a peer review.",
+   "replaces": null
+  },
+  {
+   "id": "E45",
+   "date": "2026-04-10",
+   "kind": "project",
+   "fact": "Daniel added the 'Limitations' section discussing the model's performance on rare fraud types.",
+   "replaces": "E44"
+  }
+ ]
+}

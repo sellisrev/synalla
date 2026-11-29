@@ -1,0 +1,305 @@
+{
+ "events": [
+  {
+   "id": "E01",
+   "date": "2026-03-02",
+   "kind": "life",
+   "fact": "Hana Kobayashi purchased a new 2026 MacBook Pro M4 with 32GB RAM for 348,000 JPY at the Apple Store in Namba, Osaka.",
+   "replaces": null
+  },
+  {
+   "id": "E02",
+   "date": "2026-03-03",
+   "kind": "project",
+   "fact": "Hana Kobayashi initialized the `v12-refactor` branch in the `Astral` static site generator repository to migrate from the `esbuild` bundler to `rolldown`.",
+   "replaces": null
+  },
+  {
+   "id": "E03",
+   "date": "2026-03-04",
+   "kind": "project",
+   "fact": "Hana Kobayashi reviewed PR #412 from contributor Kenji Sato regarding the new TypeScript definitions for the `a11y` plugin.",
+   "replaces": null
+  },
+  {
+   "id": "E04",
+   "date": "2026-03-05",
+   "kind": "life",
+   "fact": "Hana Kobayashi booked a dentist appointment for 2026-03-10 at Osaka Dental Clinic in Umeda for a routine cleaning costing 12,000 JPY.",
+   "replaces": null
+  },
+  {
+   "id": "E05",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "Hana Kobayashi implemented the initial hook for `rolldown` integration in `src/bundler/rolldown.ts` using the `@rolldown/node` package version 0.15.0.",
+   "replaces": null
+  },
+  {
+   "id": "E06",
+   "date": "2026-03-07",
+   "kind": "life",
+   "fact": "Hana Kobayashi’s sister, Yumi Kobayashi, visited from Kyoto and they had dinner at Ramen Jiro Osaka Station City for 1,100 JPY per person.",
+   "replaces": null
+  },
+  {
+   "id": "E07",
+   "date": "2026-03-08",
+   "kind": "project",
+   "fact": "Hana Kobayashi discovered that `rolldown` version 0.15.0 had a critical bug with HMR in dev mode, forcing a revert to `esbuild` for the immediate release.",
+   "replaces": "E02"
+  },
+  {
+   "id": "E08",
+   "date": "2026-03-08",
+   "kind": "project",
+   "fact": "Hana Kobayashi closed PR #412 from Kenji Sato and requested a rebase against the `main` branch due to merge conflicts.",
+   "replaces": null
+  },
+  {
+   "id": "E09",
+   "date": "2026-03-09",
+   "kind": "project",
+   "fact": "Hana Kobayashi filed Issue #891 with the `rolldown` team linking to the HMR crash report, tagging maintainer Arunoda Susiripala.",
+   "replaces": null
+  },
+  {
+   "id": "E10",
+   "date": "2026-03-10",
+   "kind": "life",
+   "fact": "Hana Kobayashi attended her dentist appointment at Osaka Dental Clinic in Umeda, where her teeth were cleaned and she paid 12,000 JPY.",
+   "replaces": null
+  },
+  {
+   "id": "E11",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "Hana Kobayashi updated the `package.json` to pin `esbuild` to version 0.24.2 to ensure stability for the upcoming v11.5 patch release.",
+   "replaces": null
+  },
+  {
+   "id": "E12",
+   "date": "2026-03-12",
+   "kind": "life",
+   "fact": "Hana Kobayashi bought a 2026 limited-edition Nintendo Switch 2 Pro Controller in Neon Blue from Don Quijote in Namba for 15,000 JPY.",
+   "replaces": null
+  },
+  {
+   "id": "E13",
+   "date": "2026-03-13",
+   "kind": "project",
+   "fact": "Hana Kobayashi merged PR #415 from developer Lin Wei which fixed a memory leak in the `img-optimize` plugin for WebP formats.",
+   "replaces": null
+  },
+  {
+   "id": "E14",
+   "date": "2026-03-14",
+   "kind": "project",
+   "fact": "Hana Kobayashi scheduled the v11.5.0 release for 2026-03-20, moving it up from the original 2026-03-27 deadline due to critical security patches.",
+   "replaces": "E02"
+  },
+  {
+   "id": "E15",
+   "date": "2026-03-15",
+   "kind": "life",
+   "fact": "Hana Kobayashi canceled her planned weekend trip to Kobe with her boyfriend, Taro Yamada, due to unexpected work deadlines.",
+   "replaces": null
+  },
+  {
+   "id": "E16",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "Hana Kobayashi implemented the `--force-rebuild` flag in the CLI to allow users to bypass the cache when `esbuild` fails on corrupted assets.",
+   "replaces": null
+  },
+  {
+   "id": "E17",
+   "date": "2026-03-17",
+   "kind": "life",
+   "fact": "Hana Kobayashi paid 8,500 JPY for a monthly subscription to the Osaka Metro unlimited pass at the Umeda Station ticket counter.",
+   "replaces": null
+  },
+  {
+   "id": "E18",
+   "date": "2026-03-18",
+   "kind": "project",
+   "fact": "Hana Kobayashi resolved a conflict in Issue #891 where the `rolldown` team confirmed the HMR bug was fixed in version 0.16.0-alpha.3.",
+   "replaces": "E09"
+  },
+  {
+   "id": "E19",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "Hana Kobayashi ran the full integration test suite, which passed 412/412 tests, confirming no regressions in the markdown parser.",
+   "replaces": null
+  },
+  {
+   "id": "E20",
+   "date": "2026-03-20",
+   "kind": "project",
+   "fact": "Hana Kobayashi published Astral v11.5.0 to npm and GitHub, including the security fix for CVE-2026-1024 in the template engine.",
+   "replaces": null
+  },
+  {
+   "id": "E21",
+   "date": "2026-03-21",
+   "kind": "life",
+   "fact": "Hana Kobayashi visited the National Museum of Art, Osaka, and paid 1,000 JPY for the temporary exhibition 'Digital Futures'.",
+   "replaces": null
+  },
+  {
+   "id": "E22",
+   "date": "2026-03-22",
+   "kind": "project",
+   "fact": "Hana Kobayashi started work on Issue #892, planning to switch the default bundler back to `rolldown` now that version 0.16.0 is stable.",
+   "replaces": "E08"
+  },
+  {
+   "id": "E23",
+   "date": "2026-03-23",
+   "kind": "life",
+   "fact": "Hana Kobayashi bought a new pair of Sony WH-1000XM6 headphones for 48,000 JPY at Yodobashi Camera in Umeda to replace her broken earbuds.",
+   "replaces": null
+  },
+  {
+   "id": "E24",
+   "date": "2026-03-24",
+   "kind": "project",
+   "fact": "Hana Kobayashi updated the `docs/guides/bundlers.md` file to document the new `rolldown` configuration options for advanced users.",
+   "replaces": null
+  },
+  {
+   "id": "E25",
+   "date": "2026-03-25",
+   "kind": "project",
+   "fact": "Hana Kobayashi reviewed PR #420 from contributor Maria Garcia, which added support for Tailwind CSS v4 JIT engine.",
+   "replaces": null
+  },
+  {
+   "id": "E26",
+   "date": "2026-03-26",
+   "kind": "life",
+   "fact": "Hana Kobayashi had lunch with her parents at a Izakaya in Tennozu for 6,500 JPY total, discussing her career progress.",
+   "replaces": null
+  },
+  {
+   "id": "E27",
+   "date": "2026-03-27",
+   "kind": "project",
+   "fact": "Hana Kobayashi merged PR #420 from Maria Garcia after fixing a minor type error in the Tailwind v4 adapter.",
+   "replaces": null
+  },
+  {
+   "id": "E28",
+   "date": "2026-03-28",
+   "kind": "project",
+   "fact": "Hana Kobayashi implemented the `--watch` mode optimization using `rolldown`'s native file watching, reducing CPU usage by 40%.",
+   "replaces": null
+  },
+  {
+   "id": "E29",
+   "date": "2026-03-29",
+   "kind": "life",
+   "fact": "Hana Kobayashi paid 15,000 JPY for a one-month gym membership at Gold's Gym Osaka Namba.",
+   "replaces": null
+  },
+  {
+   "id": "E30",
+   "date": "2026-03-30",
+   "kind": "project",
+   "fact": "Hana Kobayashi discovered a regression in the `rolldown` integration where CSS modules were not being scoped correctly.",
+   "replaces": null
+  },
+  {
+   "id": "E31",
+   "date": "2026-03-31",
+   "kind": "project",
+   "fact": "Hana Kobayashi filed a bug report with the `rolldown` team, linking to the CSS scoping issue, and tagged maintainer Arunoda Susiripala again.",
+   "replaces": "E18"
+  },
+  {
+   "id": "E32",
+   "date": "2026-04-01",
+   "kind": "life",
+   "fact": "Hana Kobayashi celebrated her 28th birthday with a small cake from Angelina in Shinsaibashi for 3,200 JPY.",
+   "replaces": null
+  },
+  {
+   "id": "E33",
+   "date": "2026-04-02",
+   "kind": "project",
+   "fact": "Hana Kobayashi reverted the `rolldown` integration in `src/bundler/rolldown.ts` due to the unresolved CSS scoping bug, reverting to `esbuild`.",
+   "replaces": "E28"
+  },
+  {
+   "id": "E34",
+   "date": "2026-04-03",
+   "kind": "project",
+   "fact": "Hana Kobayashi updated the `CHANGELOG.md` to note the temporary removal of `rolldown` support until the upstream bug is fixed.",
+   "replaces": null
+  },
+  {
+   "id": "E35",
+   "date": "2026-04-04",
+   "kind": "life",
+   "fact": "Hana Kobayashi bought a new 2026 Kindle Paperwhite for 19,980 JPY at Amazon Japan for reading during her commute.",
+   "replaces": null
+  },
+  {
+   "id": "E36",
+   "date": "2026-04-05",
+   "kind": "project",
+   "fact": "Hana Kobayashi attended the monthly Astral maintainers call with Kenji Sato, Lin Wei, and Maria Garcia via Zoom.",
+   "replaces": null
+  },
+  {
+   "id": "E37",
+   "date": "2026-04-06",
+   "kind": "project",
+   "fact": "Hana Kobayashi implemented a workaround in the `a11y` plugin to manually scope CSS classes when `rolldown` is used, bypassing the bug.",
+   "replaces": "E33"
+  },
+  {
+   "id": "E38",
+   "date": "2026-04-07",
+   "kind": "life",
+   "fact": "Hana Kobayashi had dinner with her boyfriend Taro Yamada at a French bistro in Kitashinchi for 12,000 JPY.",
+   "replaces": null
+  },
+  {
+   "id": "E39",
+   "date": "2026-04-08",
+   "kind": "project",
+   "fact": "Hana Kobayashi published a patch release v11.5.1 to npm, which included the workaround for the `rolldown` CSS scoping issue.",
+   "replaces": null
+  },
+  {
+   "id": "E40",
+   "date": "2026-04-09",
+   "kind": "project",
+   "fact": "Hana Kobayashi received confirmation from the `rolldown` team that the CSS scoping bug was fixed in version 0.17.0-beta.1.",
+   "replaces": "E31"
+  },
+  {
+   "id": "E41",
+   "date": "2026-04-10",
+   "kind": "project",
+   "fact": "Hana Kobayashi updated the `package.json` to allow `rolldown` version 0.17.0-beta.1 as an optional peer dependency for Astral v12.",
+   "replaces": null
+  },
+  {
+   "id": "E42",
+   "date": "2026-04-11",
+   "kind": "life",
+   "fact": "Hana Kobayashi paid 25,000 JPY for a deposit on a new apartment in Nishinari, Osaka, scheduled for move-in on 2026-05-01.",
+   "replaces": null
+  },
+  {
+   "id": "E43",
+   "date": "2026-04-12",
+   "kind": "project",
+   "fact": "Hana Kobayashi completed the final review of the v12 architecture proposal and scheduled the kickoff meeting for 2026-04-20.",
+   "replaces": null
+  }
+ ]
+}

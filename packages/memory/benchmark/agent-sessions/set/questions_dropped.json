@@ -1,0 +1,274 @@
+[
+ {
+  "type": "multi",
+  "question": "Who is my lead engineer, and who is the product manager?",
+  "reference": "Luca Rossi and Sofia Mendes",
+  "events": [
+   "E02",
+   "E08"
+  ],
+  "persona": "P1",
+  "sessions": [
+   2,
+   9
+  ],
+  "problems": [],
+  "why": "second model: The sessions mention Luca Rossi in the context of a discussion about migrating a service, and Sofia Mendes in the context of changing a deadline, but they do not define their roles as lead engineer or product manager."
+ },
+ {
+  "type": "now",
+  "question": "What UI text library does my project use now?",
+  "reference": "GDScript-FMT, since 2026-03-04",
+  "events": [
+   "E05"
+  ],
+  "persona": "P2",
+  "sessions": [
+   5
+  ],
+  "problems": [
+   "now: no cited event ends a chain of replacements"
+  ],
+  "why": "now: no cited event ends a chain of replacements"
+ },
+ {
+  "type": "now",
+  "question": "What is the current state of the collision detection for the Boss Puzzle?",
+  "reference": "fixed with a snap-to-grid feature, since 2026-03-14",
+  "events": [
+   "E25"
+  ],
+  "persona": "P2",
+  "sessions": [
+   20
+  ],
+  "problems": [],
+  "why": "second model: The sessions discuss fixing collision clipping for player movement during a rewind mechanic using a snap-to-grid feature, but they do not mention a 'Boss Puzzle'."
+ },
+ {
+  "type": "when",
+  "question": "When did I add the visual tutorial overlay for Level 3?",
+  "reference": "2026-03-22",
+  "events": [
+   "E41"
+  ],
+  "persona": "P2",
+  "sessions": [
+   36
+  ],
+  "problems": [],
+  "why": "second model: The sessions discuss planning and drafting the tutorial overlay, but they do not mention the date when it was actually added."
+ },
+ {
+  "type": "absent",
+  "question": "How much did I pay for the Keychron keyboard?",
+  "reference": "not in the sessions",
+  "events": [],
+  "persona": "P2",
+  "sessions": [],
+  "problems": [],
+  "why": "second model: In session 4, the user mentions they paid 99.99 EUR for a Logitech MX Master 3S mouse on Amazon.de on March 2nd."
+ },
+ {
+  "type": "multi",
+  "question": "Who did I agree to use Terraform with, and what infrastructure was it for?",
+  "reference": "I agreed with Elena Conti to use Terraform for the FinTechFlow backend AWS infrastructure",
+  "events": [
+   "E07"
+  ],
+  "persona": "P4",
+  "sessions": [
+   4
+  ],
+  "problems": [
+   "multi: fewer than two events"
+  ],
+  "why": "multi: fewer than two events"
+ },
+ {
+  "type": "multi",
+  "question": "What is the current minimum iOS version for FinTechFlow, and why was it changed?",
+  "reference": "The minimum iOS version is now 15.0 to support new SwiftUI features",
+  "events": [
+   "E31"
+  ],
+  "persona": "P4",
+  "sessions": [
+   27
+  ],
+  "problems": [
+   "multi: fewer than two events"
+  ],
+  "why": "multi: fewer than two events"
+ },
+ {
+  "type": "when",
+  "question": "When did I have dinner at Al Ponte with Sofia?",
+  "reference": "2026-03-14",
+  "events": [
+   "E18"
+  ],
+  "persona": "P4",
+  "sessions": [
+   13
+  ],
+  "problems": [],
+  "why": "second model: The sessions mention having dinner at 'Al Ponte' with Sofia 'last night', but they do not provide a specific date."
+ },
+ {
+  "type": "when",
+  "question": "When did I visit the bank for mortgage pre-approval?",
+  "reference": "2026-03-13",
+  "events": [
+   "E17"
+  ],
+  "persona": "P4",
+  "sessions": [
+   12
+  ],
+  "problems": [],
+  "why": "second model: The sessions mention the user went to the bank 'yesterday', but do not provide a specific date."
+ },
+ {
+  "type": "multi",
+  "question": "Which two libraries did I compare when benchmarking for my thesis, and which one did I ultimately choose?",
+  "reference": "I compared XGBoost and RandomForest, and I chose XGBoost",
+  "events": [
+   "E04"
+  ],
+  "persona": "P6",
+  "sessions": [
+   4
+  ],
+  "problems": [
+   "multi: fewer than two events"
+  ],
+  "why": "multi: fewer than two events"
+ },
+ {
+  "type": "multi",
+  "question": "What was the initial API deployment deadline, and what was it changed to?",
+  "reference": "It was changed from 2026-03-20 to 2026-03-22",
+  "events": [
+   "E22"
+  ],
+  "persona": "P6",
+  "sessions": [
+   16
+  ],
+  "problems": [
+   "multi: fewer than two events"
+  ],
+  "why": "multi: fewer than two events"
+ },
+ {
+  "type": "now",
+  "question": "How does my thesis handle null values in the transaction_type column now?",
+  "reference": "It uses a fillna step with the mode value, since 2026-03-25",
+  "events": [
+   "E31",
+   "E30"
+  ],
+  "persona": "P6",
+  "sessions": [
+   24,
+   27
+  ],
+  "problems": [],
+  "why": "second model: The sessions describe two different fixes for null values: in session 24, nulls in 'transaction_type' are handled by mapping them to -1 in the transform method, while in session 27, nulls in 'transaction_amount' are handled by filling them with the mode. The reference answer's claim that 'transaction_type' uses a fillna step with the mode is not supported by the text."
+ },
+ {
+  "type": "fact",
+  "question": "What specific version of rolldown did I pin in package.json to ensure stability for the v11.5 patch release?",
+  "reference": "0.24.2",
+  "events": [
+   "E11"
+  ],
+  "persona": "P7",
+  "sessions": [
+   9
+  ],
+  "problems": [],
+  "why": "second model: The sessions mention pinning 'esbuild' to version 0.24.2, but they do not mention 'rolldown'."
+ },
+ {
+  "type": "multi",
+  "question": "Who were the three other maintainers I spoke with during the monthly Astral maintainers call on April 5th?",
+  "reference": "Kenji Sato, Lin Wei, and Maria Garcia",
+  "events": [
+   "E36"
+  ],
+  "persona": "P7",
+  "sessions": [
+   35
+  ],
+  "problems": [
+   "multi: fewer than two events"
+  ],
+  "why": "multi: fewer than two events"
+ },
+ {
+  "type": "now",
+  "question": "What is the current state of PR #412 from Kenji Sato?",
+  "reference": "It was closed and requested a rebase against the main branch",
+  "events": [
+   "E08",
+   "E03"
+  ],
+  "persona": "P7",
+  "sessions": [
+   4,
+   8
+  ],
+  "problems": [
+   "now: no cited event ends a chain of replacements"
+  ],
+  "why": "now: no cited event ends a chain of replacements"
+ },
+ {
+  "type": "fact",
+  "question": "Which library did the team use to resolve the race condition in the data ingestion service?",
+  "reference": "RabbitMQ",
+  "events": [
+   "E30"
+  ],
+  "persona": "P8",
+  "sessions": [
+   26
+  ],
+  "problems": [],
+  "why": "second model: The sessions discuss RabbitMQ integration and schema validation errors, but they do not mention a race condition or a library used to resolve one."
+ },
+ {
+  "type": "fact",
+  "question": "What is the current version of the Kubernetes cluster in the staging environment?",
+  "reference": "1.28",
+  "events": [
+   "E32"
+  ],
+  "persona": "P8",
+  "sessions": [
+   27
+  ],
+  "problems": [],
+  "why": "second model: The sessions do not mention the Kubernetes cluster version in the staging environment."
+ },
+ {
+  "type": "multi",
+  "question": "What was the total cost of Marc's dentist appointment for Chloe, including the rescheduling fee?",
+  "reference": "€180",
+  "events": [
+   "E18",
+   "E15",
+   "E04"
+  ],
+  "persona": "P8",
+  "sessions": [
+   3,
+   12,
+   17
+  ],
+  "problems": [],
+  "why": "second model: The sessions mention a payment of €180 for Chloe's dentist appointment, but they do not specify if this amount includes a rescheduling fee or if it is the total cost including such a fee."
+ }
+]
