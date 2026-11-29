@@ -41,11 +41,18 @@ import { backup, restore, folderTarget, webdavTarget, s3Target, listSnapshots, t
 import { exportPlain } from './export.ts';
 import { httpChatModel, extractPending } from './facts.ts';
 import { connectAll, disconnectAll, type ConnectEnv } from './connect.ts';
+import { PROFILE_SCHEMA, scanProfile } from './profile.ts';
+import { startProfilePage, type ProfileView } from './profile_page.ts';
+import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { checkModel, type CheckModel, secretsByModel, scrubItemWithModel, speaksToAgentModel } from './checks.ts';
 
 export interface Config {
+  /** The owner's name as their records use it (found from git or the computer's account; the first-run page lets them change it). */
+  owner?: string;
+  /** When the owner said, on the first-run page, that the recovery code is saved. */
+  recoverySavedAt?: string;
   /** Names this memory's keys in the keychain, so two memories on one machine never share keys. */
   id: string;
   dim: number;
@@ -81,6 +88,12 @@ export interface Env {
   openclawDir?: string;
   /** Starts the built-in embedding server (tests inject a fake; the default downloads pinned files on first use). */
   startBuiltin?: (home: string, dim: number, gpu?: 'vulkan') => Promise<{ url: string; stop(): void }>;
+  /** The first-run page (tests inject a fake), how a link is opened, and how long the page waits for a visit. */
+  startProfilePage?: typeof startProfilePage;
+  openUrl?: (url: string) => void;
+  /** Starts a command of this program in the background (setup starts the first-run page this way). */
+  startBackground?: (args: string[]) => void;
+  profileIdleMs?: number;
   /** Where agents are looked for and connected (tests use a sandbox). */
   connectEnv?: ConnectEnv;
   /** The user's home folder, where agents keep their skills (tests point it elsewhere). */
@@ -580,7 +593,59 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const imported = await main(['import'], e2);
         steps.push(imported === 0 ? 'past sessions read' : 'reading past sessions failed (see above)');
         e2.out(`\nSetup: ${steps.join(', ')}.\nSETUP DONE\n`);
+        // Then the first-run page, in its own process so the installer's work is over: it opens in the browser.
+        if (!rest.includes('--no-profile')) {
+          (env.startBackground ?? ((args: string[]) => spawn(process.execPath, [fileURLToPath(new URL('../bin/synalla-memory.mjs', import.meta.url)), ...args],
+            { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, SYNALLA_MEMORY_HOME: env.home } }).unref()))(['profile']);
+        }
         return connected === 0 && imported === 0 ? 0 : 1;
+      }
+      case 'profile': {
+        // The first-run page: what the memory knows about the owner, read on this computer by the built-in model,
+        // newest records first, shown as it fills in. Stays up until nobody looked at it for 30 minutes after reading.
+        const c = load(env), store = openStore(env, c);
+        const li = rest.indexOf('--limit'), limit = li >= 0 ? Number(rest[li + 1]) : 40;
+        if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('usage: synalla-memory profile [--limit N] [--no-open]');
+        if (!c.owner) { c.owner = detectOwner(); save(env, c); }
+        let reading = true, secsPerRecord: number | null = null, stopped = false;
+        const backupKey = env.keychain.get(kname(c, 'backup'));
+        const view: ProfileView = {
+          owner: () => c.owner ?? '',
+          setOwner: n => { c.owner = n; save(env, c); },
+          progress: () => ({ ...store.profileProgress(), reading, secsPerRecord }),
+          lines: () => store.profileLines(),
+          change: (lid, ch) => store.changeProfileLine(lid, ch, env.now()),
+          recoveryCode: () => (c.recoverySavedAt || !backupKey ? null : toRecoveryCode(backupKey)),
+          recoverySaved: () => { c.recoverySavedAt = env.now().toISOString(); save(env, c); },
+        };
+        const page = await (env.startProfilePage ?? startProfilePage)(view);
+        writeFileSync(join(env.home, 'profile-url.txt'), page.url + '\n');
+        env.out(`What your memory knows about you: ${page.url}\n`);
+        if (!rest.includes('--no-open')) (env.openUrl ?? openInBrowser)(page.url);
+        let chat: { url: string; stop(): void } | null = null;
+        try {
+          if (limit > 0 && store.profilePending(1).length > 0) {
+            chat = await (env.startCheck ?? builtinCheck(env))(env.home, c.check && 'builtin' in c.check ? c.check.builtin : DEFAULT_CHECK);
+            const model = httpChatModel({ url: chat.url, model: 'check', schema: PROFILE_SCHEMA });
+            const t0 = Date.now();
+            let n = 0;
+            while (n < limit && !stopped) {
+              const r = await scanProfile(store, model, c.owner, { limit: 1 });
+              if (r.items === 0) break;
+              n++;
+              secsPerRecord = (Date.now() - t0) / 1000 / n;
+            }
+            env.out(`Read ${n} record(s) for the profile.\n`);
+          }
+        } catch (e) {
+          env.err(`The profile could not be read: ${e instanceof Error ? e.message : String(e)}\n`);
+        } finally { chat?.stop(); reading = false; }
+        // Keep the page up while the owner uses it.
+        const idleMs = env.profileIdleMs ?? 30 * 60000;
+        while (Date.now() - page.lastSeen() < idleMs) await new Promise(r => setTimeout(r, Math.min(idleMs, 5000)));
+        page.close(); store.close();
+        stopped = true;
+        return 0;
       }
       case 'connect':
       case 'disconnect': {
@@ -660,13 +725,27 @@ export async function main(argv: string[], env: Env): Promise<number> {
         } finally { store.close(); }
       }
       default:
-        env.out('usage: synalla-memory setup | init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | connect | disconnect | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
+        env.out('usage: synalla-memory setup | init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | profile | connect | disconnect | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
         return cmd ? 2 : 0;
     }
   } catch (e) {
     env.err(`synalla-memory: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
   }
+}
+
+/** The owner's name: git's user.name, else the computer account's name. */
+function detectOwner(): string {
+  const g = spawnSync('git', ['config', '--global', 'user.name'], { encoding: 'utf8', windowsHide: true });
+  const n = g.status === 0 ? (g.stdout ?? '').trim() : '';
+  if (n) return n.slice(0, 80);
+  try { return userInfo().username.slice(0, 80); } catch { return 'the owner'; }
+}
+
+/** Open a link in the person's browser (best effort). */
+function openInBrowser(url: string): void {
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try { spawn(cmd as string, args as string[], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* the link is printed and saved */ }
 }
 
 /** The real computer: commands on the PATH, Claude Desktop's config folder per platform. */

@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: 2026 Serge Versillé
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { keepLines, scanProfile } from '../src/profile.ts';
+import { startProfilePage } from '../src/profile_page.ts';
+import { MemoryStore } from '../src/store.ts';
+import { main } from '../src/cli.ts';
+
+const REC = 'User: Tomas and I bought a Samsung Galaxy S25 Ultra at Fnac in Lisbon. The total was €1,399.00.\n\nAssistant: Noted.';
+const store = () => MemoryStore.open(':memory:', { key: new Uint8Array(randomBytes(32)), dim: 4 });
+
+test('keepLines: only lines whose quote is in the record; bad JSON or shapes give nothing', () => {
+  const raw = JSON.stringify({ lines: [
+    { text: 'Maya bought a Samsung Galaxy S25 Ultra at Fnac in Lisbon for €1,399.', quote: 'bought a Samsung Galaxy S25   Ultra at Fnac' },
+    { text: 'Maya lives in Porto.', quote: 'I live in Porto' },
+    { text: 'Maya bought a Samsung Galaxy S25 Ultra at Fnac in Lisbon for €1,399.', quote: 'The total was €1,399.00' },
+    { text: 'short', quote: 'Noted.' },
+  ] });
+  assert.deepEqual(keepLines(raw, REC).map(l => l.text), ['Maya bought a Samsung Galaxy S25 Ultra at Fnac in Lisbon for €1,399.']);
+  assert.deepEqual(keepLines('not json', REC), []);
+  assert.deepEqual(keepLines('{"lines": 3}', REC), []);
+});
+
+test('scan newest first, keep lines with values hidden, forget and correct; a correction is remembered', async () => {
+  const s = store();
+  s.addItem({ id: 'claude-code:a', date: '2026-03-02T10:00:00Z', source: 'claude-code', title: 'phone', chunks: [REC], text: REC });
+  s.addItem({ id: 'mail:b', date: '2026-03-05T10:00:00Z', source: 'mail', title: 'rent', chunks: ['Rent goes to DE89 3704 0044 0532 0130 00 from April.'], text: 'Rent goes to DE89 3704 0044 0532 0130 00 from April.' });
+  const asked = [];
+  const model = { async complete(p) {
+    asked.push(p.includes('Rent goes') ? 'mail' : 'session');
+    const iban = /Rent goes to (\S+ \d+⟧)/.exec(p)?.[1]; // the model sees the stand-in, not the number
+    return p.includes('Rent goes') ? JSON.stringify({ lines: [{ text: `Maya pays rent to ${iban} from April.`, quote: `Rent goes to ${iban}` }] })
+      : JSON.stringify({ lines: [{ text: 'Maya and Tomas bought a Samsung Galaxy S25 Ultra for €1,399.', quote: 'The total was €1,399.00' }] });
+  } };
+  const r = await scanProfile(s, model, 'Maya Okafor', { limit: 10 });
+  assert.deepEqual(r, { items: 2, lines: 2 });
+  assert.deepEqual(asked, ['mail', 'session'], 'newest first');
+  assert.deepEqual(s.profileProgress(), { read: 2, total: 2 });
+  const lines = s.profileLines();
+  assert.match(lines[0].text, /⟦IBAN 1⟧/, 'the IBAN is a stand-in, as everywhere');
+  assert.ok(s.changeProfileLine(lines[0].lid, { forget: true }));
+  assert.ok(s.changeProfileLine(lines[1].lid, { correction: 'We bought it in February, not March.' }));
+  const now = s.profileLines();
+  assert.equal(now.length, 1);
+  assert.equal(now[0].status, 'corrected');
+  assert.match(s.chunks(s.keywordSearch('February', 5))[0].text, /Correction from the owner: We bought it in February/);
+  assert.equal((await scanProfile(s, model, 'Maya Okafor')).items, 0, 'nothing read twice');
+});
+
+async function req(url, opts = {}) { const r = await fetch(url, { redirect: 'manual', ...opts }); return { status: r.status, text: await r.text(), headers: r.headers }; }
+
+test('the page: loopback with a secret; forms forget, correct, rename, confirm the recovery code; nothing else is served', async () => {
+  const lines = [{ lid: 7, date: '2026-03-02T10:00:00Z', source: 'claude-code', text: 'Maya chose Rust over Go for the ledger.', quote: 'migrate the ledger to Rust', status: 'shown', correction: null }];
+  let owner = 'Maya', saved = false; const changes = [];
+  const v = { owner: () => owner, setOwner: n => { owner = n; }, progress: () => ({ read: 1, total: 4, reading: true, secsPerRecord: 60 }), lines: () => lines,
+    change: (lid, c) => { changes.push([lid, c]); return true; }, recoveryCode: () => (saved ? null : 'ABCD-EFGH-IJKL'), recoverySaved: () => { saved = true; } };
+  const p = await startProfilePage(v);
+  try {
+    const page = await req(p.url);
+    assert.equal(page.status, 200);
+    assert.match(page.text, /Maya chose Rust over Go/);
+    assert.match(page.text, /1 of 4 done, newest first\. About 3 minutes left/);
+    assert.match(page.text, /ABCD-EFGH-IJKL/);
+    assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.doesNotMatch(page.text, /<script/i);
+    const post = (path, body) => req(p.url + path, { method: 'POST', body: new URLSearchParams(body), headers: { origin: new URL(p.url).origin } });
+    assert.equal((await post('/forget/7', {})).status, 303);
+    assert.equal((await post('/correct/7', { text: 'Rust, decided with Luca' })).status, 303);
+    assert.equal((await post('/name', { name: 'Maya Okafor' })).status, 303);
+    assert.equal((await post('/recovery-saved', {})).status, 303);
+    assert.deepEqual(changes, [[7, { forget: true }], [7, { correction: 'Rust, decided with Luca' }]]);
+    assert.equal(owner, 'Maya Okafor');
+    assert.doesNotMatch((await req(p.url)).text, /ABCD-EFGH-IJKL/);
+    const u = new URL(p.url);
+    assert.equal((await req(`${u.origin}/p/${'0'.repeat(32)}`)).status, 404, 'wrong secret');
+    assert.equal((await req(p.url + '/forget/7', { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 404, 'other sites cannot post');
+    const { request } = await import('node:http');
+    const rebound = await new Promise(done => request({ host: u.hostname, port: u.port, path: u.pathname, headers: { host: 'evil.example' } }, r => { r.resume(); done(r.statusCode); }).end());
+    assert.equal(rebound, 404, 'DNS rebinding refused');
+  } finally { p.close(); }
+});
+
+test('profile command: name found, page link saved and opened, records read with the built-in model, then it stops', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'synalla-profile-'));
+  const chat = createServer((q, res) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ lines: [{ text: 'The owner moved the standup to 9:15 on Mondays.', quote: 'standup moved to 9:15' }] }) } }] }));
+  }); });
+  await new Promise(r => chat.listen(0, '127.0.0.1', r));
+  try {
+    const projects = join(root, 'claude', 'C--p'); mkdirSync(projects, { recursive: true });
+    const rec = o => JSON.stringify({ sessionId: 's1', timestamp: '2026-11-20T09:00:00Z', ...o });
+    writeFileSync(join(projects, 's1.jsonl'), [rec({ type: 'user', message: { content: 'Our standup moved to 9:15 on Mondays.' } }),
+      rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })].join('\n'));
+    const out = [], opened = [];
+    const fakeKc = new Map();
+    const env = { home: join(root, 'home'), keychain: { kind: 't', get: n => fakeKc.get(n) ?? null, set: (n, v) => fakeKc.set(n, v), delete: n => fakeKc.delete(n) },
+      out: s => out.push(s), err: s => out.push(s), readStdin: async () => '', now: () => new Date('2026-11-30T10:00:00Z'),
+      claudeProjects: join(root, 'claude'), hermesDb: join(root, 'none.db'), openclawDir: join(root, 'no-oc'),
+      startCheck: async () => ({ url: `http://127.0.0.1:${chat.address().port}`, stop() {} }), openUrl: u => opened.push(u), profileIdleMs: 50 };
+    assert.equal(await main(['init', '--no-embed'], env), 0);
+    assert.equal(await main(['import'], env), 0);
+    assert.equal(await main(['profile'], env), 0);
+    const text = out.join('');
+    assert.match(text, /What your memory knows about you: http:\/\/127\.0\.0\.1:\d+\/p\/[0-9a-f]{32}/);
+    assert.match(text, /Read 1 record\(s\) for the profile/);
+    assert.equal(opened.length, 1);
+    assert.equal(readFileSync(join(root, 'home', 'profile-url.txt'), 'utf8').trim(), opened[0]);
+    assert.ok(JSON.parse(readFileSync(join(root, 'home', 'config.json'), 'utf8')).owner, 'an owner name was found');
+  } finally { chat.close(); rmSync(root, { recursive: true, force: true }); }
+});

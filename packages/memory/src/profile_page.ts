@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Serge Versillé
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
+
+// The first-run page: "What your memory knows about you". Served on this computer only, while the profile is read in
+// the background; the owner sees each line with where it came from and can forget or correct it in one click. Also
+// shows the recovery code once, until the owner says it is saved (the installer has no window to show it in).
+// Hardening as the reveal page: loopback only, Host header checked, a 128-bit secret in every path, no scripts, no
+// outside resources, forms post to this page only. Plain HTML forms, so it works without JavaScript.
+
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { randomBytes } from 'node:crypto';
+
+export interface ProfileView {
+  owner(): string;
+  setOwner(name: string): void;
+  progress(): { read: number; total: number; reading: boolean; secsPerRecord: number | null };
+  lines(): { lid: number; date: string; source: string; text: string; quote: string; status: string; correction: string | null }[];
+  change(lid: number, change: { forget: true } | { correction: string }): boolean;
+  /** The recovery code while the owner has not confirmed saving it, else null. */
+  recoveryCode(): string | null;
+  recoverySaved(): void;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+const SOURCES: Record<string, string> = { 'claude-code': 'a Claude Code session', hermes: 'a Hermes session', openclaw: 'an OpenClaw session', mail: 'a mail', notes: 'a note' };
+
+function render(v: ProfileView, base: string): string {
+  const p = v.progress(), lines = v.lines(), code = v.recoveryCode();
+  const left = p.total - p.read;
+  const eta = p.reading && p.secsPerRecord && left > 0 ? ` About ${Math.max(1, Math.round(left * p.secsPerRecord / 60))} minutes left; you can close this page and come back.` : '';
+  const status = p.total === 0 ? 'No records yet. Use your agents as usual; this page fills in as your memory grows.'
+    : p.reading ? `Reading your records on this computer: ${p.read} of ${p.total} done, newest first.${eta}`
+    : `Read ${p.read} of ${p.total} records.`;
+  const rec = code ? `<section class="key"><h2>Your recovery code</h2><p>With this code and your backup, your memory comes back on a new computer. Without it, it does not. Keep it in your password manager or on paper.</p>
+<p class="code">${esc(code)}</p><form method="post" action="${base}/recovery-saved"><button>I have saved it</button></form></section>` : '';
+  const items = lines.map(l => `<li><p class="line">${esc(l.status === 'corrected' && l.correction ? l.correction : l.text)}${l.status === 'corrected' ? ' <span class="tag">corrected</span>' : ''}</p>
+<details><summary>${esc(l.date.slice(0, 10))}, from ${esc(SOURCES[l.source] ?? l.source)}</summary><blockquote>${esc(l.quote)}</blockquote></details>
+<div class="acts"><form method="post" action="${base}/forget/${l.lid}"><button>Forget this</button></form>
+<form method="post" action="${base}/correct/${l.lid}" class="fix"><input name="text" aria-label="Correct it" placeholder="Correct it: write what is true" maxlength="500"><button>Save</button></form></div></li>`).join('\n');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">${p.reading ? '<meta http-equiv="refresh" content="30">' : ''}<title>What your memory knows about you</title><style>
+:root{--bg:#f7f8f6;--fg:#1b1f1d;--muted:#5f6763;--line:#dde2de;--card:#fff;--accent:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#141716;--fg:#e8ece9;--muted:#9aa39e;--line:#2b312e;--card:#1b1f1d;--accent:#5ec2a6}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:0 0 6px}
+p.note{color:var(--muted);margin:0 0 20px}ul{list-style:none;padding:0;margin:0}li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 10px}
+.line{margin:0 0 6px;font-weight:500}details{color:var(--muted);font-size:14px}blockquote{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--line)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.fix{display:flex;gap:6px;flex:1;min-width:240px}input{flex:1;min-width:0;font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+button{font:inherit;font-size:14px;padding:4px 12px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}
+.tag{font-size:12px;color:var(--accent);font-weight:400}.key{border:2px solid var(--accent);border-radius:10px;padding:14px 16px;margin:0 0 24px}.code{font:18px ui-monospace,monospace;letter-spacing:.04em;word-break:break-all}
+.who{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 20px}
+</style></head><body><main>
+<h1>What your memory knows about you</h1>
+<p class="note">A small model read these on this computer; nothing here left it. Each line shows the words it came from. Forget or correct anything that is wrong: your agents see the correction too.</p>
+${rec}
+<form method="post" action="${base}/name" class="who"><label for="owner">Your name, as your records use it:</label><input id="owner" name="name" value="${esc(v.owner())}" maxlength="80"><button>Save</button></form>
+<p class="note">${esc(status)}</p>
+${lines.length ? `<ul>${items}</ul>` : ''}
+</main></body></html>`;
+}
+
+async function body(req: IncomingMessage): Promise<URLSearchParams> {
+  let b = '';
+  for await (const d of req) { b += d; if (b.length > 4000) break; }
+  return new URLSearchParams(b);
+}
+
+/** Start the page on a free loopback port; returns its link (with the secret) and a way to stop it. */
+export async function startProfilePage(v: ProfileView): Promise<{ url: string; close(): void; lastSeen(): number }> {
+  const secret = randomBytes(16).toString('hex'), base = `/p/${secret}`;
+  let host = '', seen = Date.now();
+  const head = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
+  const server: Server = createServer((req, res) => {
+    const path = (req.url ?? '').split('?')[0] ?? '';
+    const origin = req.headers.origin;
+    const ok = req.headers.host === host && (path === base || path.startsWith(base + '/'))
+      && (req.method === 'GET' || (req.method === 'POST' && (origin === undefined || origin === `http://${host}` || origin === 'null')));
+    if (!ok) { res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('Not found.'); return; }
+    seen = Date.now();
+    if (req.method === 'GET') { res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(render(v, base)); return; }
+    void body(req).then(f => {
+      const rest = path.slice(base.length);
+      const m = /^\/(forget|correct)\/(\d{1,12})$/.exec(rest);
+      if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : { correction: f.get('text') ?? '' });
+      else if (rest === '/name') { const n = (f.get('name') ?? '').trim(); if (n) v.setOwner(n.slice(0, 80)); }
+      else if (rest === '/recovery-saved') v.recoverySaved();
+      res.writeHead(303, { ...head, location: base }).end();
+    }).catch(() => { res.writeHead(400, head).end(); });
+  });
+  await new Promise<void>((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done()); });
+  host = `127.0.0.1:${(server.address() as { port: number }).port}`;
+  return { url: `http://${host}${base}`, close: () => server.close(), lastSeen: () => seen };
+}

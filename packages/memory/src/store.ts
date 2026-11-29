@@ -126,6 +126,11 @@ CREATE TABLE IF NOT EXISTS recall_log(id INTEGER PRIMARY KEY, at INTEGER NOT NUL
   tool TEXT NOT NULL, query TEXT NOT NULL, items TEXT NOT NULL, paused INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS recall_log_at ON recall_log(at);
 CREATE INDEX IF NOT EXISTS recall_log_session ON recall_log(session, at);
+CREATE TABLE IF NOT EXISTS profile_scans(item TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, at TEXT NOT NULL,
+  lines INTEGER NOT NULL, error TEXT);
+CREATE TABLE IF NOT EXISTS profile_lines(lid INTEGER PRIMARY KEY, item TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  text TEXT NOT NULL, quote TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'shown', correction TEXT, changed_at TEXT);
+CREATE INDEX IF NOT EXISTS profile_lines_item ON profile_lines(item);
 `;
 
 /** One line of the recall log: an answer given to an agent (or paused), and which records were in it. */
@@ -723,6 +728,53 @@ export class MemoryStore {
   recallAllowedUntil(): number | null {
     const r = this.#db.prepare(`SELECT v FROM meta WHERE k = 'recall_allowed_until'`).get() as { v: string } | undefined;
     return r ? Number(r.v) : null;
+  }
+
+  /** Records not read for the profile yet, newest first (profile.ts). */
+  profilePending(limit = 20): { id: string; date: string; source: string; title: string; text: string }[] {
+    return this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM profile_scans)
+      AND source != 'remember' ORDER BY date DESC, id LIMIT ?`).all(limit) as { id: string; date: string; source: string; title: string; text: string }[];
+  }
+
+  /** Keep the profile lines read from one record (values hidden as everywhere), or the reason none could be read. */
+  setProfile(item: string, lines: readonly { text: string; quote: string }[], error: string | null = null): void {
+    const db = this.#db;
+    db.transaction(() => {
+      db.prepare('DELETE FROM profile_lines WHERE item = ?').run(item);
+      for (const l of lines) db.prepare('INSERT INTO profile_lines(item, text, quote) VALUES (?, ?, ?)').run(item, this.#hide(l.text), this.#hide(l.quote));
+      db.prepare('INSERT INTO profile_scans(item, at, lines, error) VALUES (?, ?, ?, ?) ON CONFLICT(item) DO UPDATE SET at = excluded.at, lines = excluded.lines, error = excluded.error')
+        .run(item, new Date().toISOString(), lines.length, error);
+    })();
+  }
+
+  /** How many records were read for the profile, out of how many. */
+  profileProgress(): { read: number; total: number } {
+    const read = (this.#db.prepare('SELECT count(*) AS n FROM profile_scans').get() as { n: number }).n;
+    const total = (this.#db.prepare(`SELECT count(*) AS n FROM items WHERE source != 'remember'`).get() as { n: number }).n;
+    return { read, total };
+  }
+
+  /** The profile lines the owner has not forgotten, newest record first. */
+  profileLines(): { lid: number; item: string; date: string; source: string; text: string; quote: string; status: string; correction: string | null }[] {
+    return this.#db.prepare(`SELECT l.lid, l.item, i.date, i.source, l.text, l.quote, l.status, l.correction FROM profile_lines l
+      JOIN items i ON i.id = l.item WHERE l.status != 'forgotten' ORDER BY i.date DESC, l.lid`).all() as
+      { lid: number; item: string; date: string; source: string; text: string; quote: string; status: string; correction: string | null }[];
+  }
+
+  /** The owner forgets a line, or corrects it; a correction is also remembered, so agents recall it. */
+  changeProfileLine(lid: number, change: { forget: true } | { correction: string }, at: Date = new Date()): boolean {
+    const row = this.#db.prepare('SELECT text FROM profile_lines WHERE lid = ?').get(lid) as { text: string } | undefined;
+    if (!row) return false;
+    if ('forget' in change) {
+      this.#db.prepare(`UPDATE profile_lines SET status = 'forgotten', changed_at = ? WHERE lid = ?`).run(at.toISOString(), lid);
+      return true;
+    }
+    const c = change.correction.trim().slice(0, 500);
+    if (!c) return false;
+    this.#db.prepare(`UPDATE profile_lines SET status = 'corrected', correction = ?, changed_at = ? WHERE lid = ?`).run(this.#hide(c), at.toISOString(), lid);
+    const id = `remember:${at.toISOString()}:profile-${lid}`, text = `Correction from the owner: ${c} (my memory had said: "${row.text}")`;
+    this.addItem({ id, date: at.toISOString(), source: 'remember', title: 'Correction', chunks: [text], text });
+    return true;
   }
 
   allowRecallUntil(until: number | null): void {

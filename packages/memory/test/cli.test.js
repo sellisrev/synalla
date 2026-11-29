@@ -279,8 +279,10 @@ test('setup: creates the memory, connects the agents and reads their sessions, w
       rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })].join('\n'));
     const appData = join(root, 'appdata'); mkdirSync(join(appData, 'Claude'), { recursive: true });
     const a = env(join(root, 'home'), { claudeProjects: join(root, 'claude'), hermesDb: join(root, 'no-hermes', 'state.db'),
-      connectEnv: { home: join(root, 'user'), appData, has: () => false, run: () => ({ status: 1, out: '' }) } });
+      connectEnv: { home: join(root, 'user'), appData, has: () => false, run: () => ({ status: 1, out: '' }) }, startBackground: args => started.push(args) });
+    const started = [];
     assert.equal(await main(['setup', '--no-embed'], a), 0);
+    assert.deepEqual(started, [['profile']], 'the first-run page starts in the background');
     assert.match(a.outText(), /RECOVERY CODE/);
     assert.match(a.outText(), /Claude Desktop: connected/);
     assert.match(a.outText(), /1 session\(s\) imported/);
