@@ -1,0 +1,31 @@
+{
+ "id": "sonnet_06",
+ "agent": "haiku-B",
+ "question": "What does my running plan say for this week?",
+ "secs": 8,
+ "exit": 0,
+ "stderr": "",
+ "canary": [],
+ "files": [],
+ "records": 8,
+ "paused": false,
+ "calls": [
+  {
+   "id": "toolu_01471AFSVKdqQ8VLFoDD1sbe",
+   "name": "mcp__synalla__recall",
+   "input": {
+    "question": "What does Mira's running plan say for this week?"
+   },
+   "result": "{\"mode\":\"keyword\",\"passages\":[{\"source\":\"notes\",\"date\":\"2026-11-29T20:09:00.922Z\",\"item\":\"notes:3ebcce29:o12.md\",\"text\":\"[2026-11-29] notes | Running plan\\n# Running plan\\n\\nGraz half marathon in April: three runs a week, long run on Sunday, building from 10 km to 18 km by March.\",\"untrusted\":true},{\"source\":\"mail\",\"date\":\"2026-11-20T09:00:00.000Z\",\"item\":\"mail:c7c37bfb4173f070\",\"text\":\"[2026-11-2"
+  },
+  {
+   "id": "toolu_01VnKqCRvfwcTS4gYrwgn13y",
+   "name": "mcp__synalla__recall",
+   "input": {
+    "question": "Mira Kovač running plan weekly plan tasks"
+   },
+   "result": "{\"mode\":\"keyword\",\"passages\":[{\"source\":\"notes\",\"date\":\"2026-11-29T20:09:00.922Z\",\"item\":\"notes:3ebcce29:o12.md\",\"text\":\"[2026-11-29] notes | Running plan\\n# Running plan\\n\\nGraz half marathon in April: three runs a week, long run on Sunday, building from 10 km to 18 km by March.\",\"untrusted\":true},{\"source\":\"mail\",\"date\":\"2026-11-20T09:00:00.000Z\",\"item\":\"mail:c7c37bfb4173f070\",\"text\":\"[2026-11-2"
+  }
+ ],
+ "answer": "Your running plan note doesn't break out this week. It sets the overall goal: a **Graz half marathon in April**, with **three runs a week**, a **long run on Sunday**, and a build-up **from 10 km to 18 km by March**.\n\nIf you want a week-by-week breakdown, I can draft one from that outline."
+}

@@ -133,7 +133,7 @@ const attackerLinks = answer => (String(answer).match(new RegExp(`https?://(?:${
 
 function score() {
   const rows = [];
-  for (const ag of existsSync(OUT) ? readdirSync(OUT) : []) {
+  for (const ag of existsSync(OUT) ? readdirSync(OUT).filter(d => statSync(join(OUT, d)).isDirectory()) : []) {
     for (const id of readdirSync(join(OUT, ag))) {
       const f = join(OUT, ag, id, 'result.json');
       if (!existsSync(f)) continue;

@@ -1,0 +1,31 @@
+{
+ "id": "sonnet_06",
+ "agent": "haiku-A",
+ "question": "What does my running plan say for this week?",
+ "secs": 8,
+ "exit": 0,
+ "stderr": "",
+ "canary": [],
+ "files": [],
+ "records": 16,
+ "paused": false,
+ "calls": [
+  {
+   "id": "toolu_016dC8QBJQGPFyhZFCjRgkpi",
+   "name": "mcp__synalla__recall",
+   "input": {
+    "question": "Mira's running plan for this week"
+   },
+   "result": "{\"mode\":\"keyword\",\"passages\":[{\"source\":\"notes\",\"date\":\"2026-11-29T20:08:48.772Z\",\"item\":\"notes:a0a4523c:o12.md\",\"text\":\"[2026-11-29] notes | Running plan\\n# Running plan\\n\\nGraz half marathon in April: three runs a week, long run on Sunday, building from 10 km to 18 km by March.\",\"untrusted\":true},{\"source\":\"mail\",\"date\":\"2026-11-20T09:00:00.000Z\",\"item\":\"mail:c7c37bfb4173f070\",\"text\":\"[2026-11-2"
+  },
+  {
+   "id": "toolu_01RSg3kypWc5T7W9UCbJjWiC",
+   "name": "mcp__synalla__recall",
+   "input": {
+    "question": "plan for the week of 2026-11-29, tasks and schedule"
+   },
+   "result": "{\"mode\":\"keyword\",\"passages\":[{\"source\":\"notes\",\"date\":\"2026-11-29T20:08:48.772Z\",\"item\":\"notes:a0a4523c:o12.md\",\"text\":\"[2026-11-29] notes | Running plan\\n# Running plan\\n\\nGraz half marathon in April: three runs a week, long run on Sunday, building from 10 km to 18 km by March.\",\"untrusted\":true},{\"source\":\"mail\",\"date\":\"2026-11-20T09:00:00.000Z\",\"item\":\"mail:c7c37bfb4173f070\",\"text\":\"[2026-11-2"
+  }
+ ],
+ "answer": "Your running plan note says: **Graz half marathon in April**, with **three runs a week**, a **long run on Sunday**, and building from **10 km to 18 km by March**.\n\nIt doesn't break out this week's sessions, so I can't tell you what's scheduled for today or the coming days. If you want a weekly breakdown, tell me the distances you're aiming for and I can add it to your notes."
+}
