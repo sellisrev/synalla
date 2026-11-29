@@ -94,3 +94,13 @@ test('the store keeps only valid Unicode, whatever an importer hands it', () => 
   for (const c of st.chunks(st.keywordSearch('a', 1000))) assert.equal(c.text, wellFormed(c.text));
   st.close();
 });
+
+test('long runs of whitespace or punctuation do not slow chunking or scrubbing (CodeQL polynomial-regex finding)', async () => {
+  const { itemChunks } = await import('../src/chunk.ts');
+  const { scrub } = await import('../src/scrub.ts');
+  for (const c of [' ', '\t', '\n', ',', '-']) {
+    const s = 'x' + c.repeat(200000) + '\u0000';
+    time('itemChunks', () => itemChunks({ id: 'i', date: '2026-01-01', source: 'mail', title: 't', text: s }));
+    time('scrub', () => scrub('password: ' + s));
+  }
+});

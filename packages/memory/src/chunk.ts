@@ -15,7 +15,14 @@ function rfind(text: string, sub: string, start: number, end: number): number {
 }
 
 /** Python's str.strip() for the whitespace that occurs in text. */
-function strip(s: string): string { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }
+// A loop, not /^\s+|\s+$/: that regex is quadratic on long whitespace runs (80,000 spaces: 4.7 s; CodeQL, 30 Nov).
+const SPACE = /[\s\u0085]/;
+function strip(s: string): string {
+  let a = 0, b = s.length;
+  while (a < b && SPACE.test(s[a] as string)) a++;
+  while (b > a && SPACE.test(s[b - 1] as string)) b--;
+  return s.slice(a, b);
+}
 
 export function chunkText(text: string, size = CHUNK): string[] {
   if (typeof text !== 'string') throw new TypeError('text must be a string');

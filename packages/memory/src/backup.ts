@@ -389,7 +389,9 @@ export function s3Target(o: S3Options): Target {
         if (!r.ok) throw fail('listing', r.status);
         const xml = await r.text();
         for (const m of xml.matchAll(/<Contents>[\s\S]*?<Key>([^<]+)<\/Key>[\s\S]*?<\/Contents>/g)) {
-          out.push((m[1] as string).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"));
+          // one pass, so "&amp;lt;" stays "&lt;" (unescaping &amp; first would turn it into "<")
+          const XML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+          out.push((m[1] as string).replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => XML[e] as string));
         }
         const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml);
         if (!/<IsTruncated>true<\/IsTruncated>/.test(xml) || !next) break;
