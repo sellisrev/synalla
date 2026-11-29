@@ -269,3 +269,23 @@ test('connect and disconnect go through the agent finder, with this program as t
     assert.deepEqual(JSON.parse(readFileSync(join(appData, 'Claude', 'claude_desktop_config.json'), 'utf8')).mcpServers, {});
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('setup: creates the memory, connects the agents and reads their sessions, with no questions; a rerun is harmless', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'synalla-cli-'));
+  try {
+    const projects = join(root, 'claude', 'C--proj'); mkdirSync(projects, { recursive: true });
+    const rec = o => JSON.stringify({ sessionId: 's1', timestamp: '2026-11-20T09:00:00Z', ...o });
+    writeFileSync(join(projects, 's1.jsonl'), [rec({ type: 'user', message: { content: 'We moved the standup to 9:15.' } }),
+      rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })].join('\n'));
+    const appData = join(root, 'appdata'); mkdirSync(join(appData, 'Claude'), { recursive: true });
+    const a = env(join(root, 'home'), { claudeProjects: join(root, 'claude'), hermesDb: join(root, 'no-hermes', 'state.db'),
+      connectEnv: { home: join(root, 'user'), appData, has: () => false, run: () => ({ status: 1, out: '' }) } });
+    assert.equal(await main(['setup', '--no-embed'], a), 0);
+    assert.match(a.outText(), /RECOVERY CODE/);
+    assert.match(a.outText(), /Claude Desktop: connected/);
+    assert.match(a.outText(), /1 session\(s\) imported/);
+    assert.match(a.outText(), /Setup: memory created, agents connected, past sessions read\./);
+    assert.equal(await main(['setup', '--no-embed'], a), 0);
+    assert.match(a.outText(), /Claude Desktop: already/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

@@ -560,6 +560,22 @@ export async function main(argv: string[], env: Env): Promise<number> {
         env.out(`Installed the Synalla memory skill for ${who} in ${dest}. Start a new session for it to load.\n`);
         return 0;
       }
+      case 'setup': {
+        // Everything the installer does after copying files, with no questions: create the memory if there is none,
+        // switch it on in every agent found, and read the sessions those agents already have.
+        const steps: string[] = [];
+        if (!existsSync(join(env.home, 'config.json'))) {
+          const code = await main(['init', ...rest.filter(a => a === '--no-embed')], env);
+          if (code !== 0) return code;
+          steps.push('memory created');
+        }
+        const connected = await main(['connect'], env);
+        steps.push(connected === 0 ? 'agents connected' : 'some agents could not be connected (see above)');
+        const imported = await main(['import'], env);
+        steps.push(imported === 0 ? 'past sessions read' : 'reading past sessions failed (see above)');
+        env.out(`\nSetup: ${steps.join(', ')}.\n`);
+        return connected === 0 && imported === 0 ? 0 : 1;
+      }
       case 'connect':
       case 'disconnect': {
         // Switch the memory on (or off again) in every agent on this computer: Claude Code, Claude Desktop, Codex,
@@ -638,7 +654,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         } finally { store.close(); }
       }
       default:
-        env.out('usage: synalla-memory init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | connect | disconnect | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
+        env.out('usage: synalla-memory setup | init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | connect | disconnect | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
         return cmd ? 2 : 0;
     }
   } catch (e) {
