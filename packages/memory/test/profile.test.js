@@ -116,3 +116,11 @@ test('profile command: name found, page link saved and opened, records read with
     assert.ok(JSON.parse(readFileSync(join(root, 'home', 'config.json'), 'utf8')).owner, 'an owner name was found');
   } finally { chat.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('code details are left out, life and decisions stay (demo store, 30 Nov)', async () => {
+  const { codeDetail } = await import('../src/profile.ts');
+  for (const t of ['She chose the commit message "Fix: Add exponential backoff" for the code changes.', 'She decided on src/models and src/db.',
+    'She used a function named `process_transaction` in `src/processor/mod.rs`.', 'Maya decided to prioritize the ledger fix for v2.4.1.']) assert.ok(codeDetail(t), t);
+  for (const t of ['Maya purchased a Samsung Galaxy S25 Ultra for €1,399.00 from Fnac in Lisbon.', 'Maya decided to migrate the core ledger service from Go to Rust.',
+    'She and Tomas booked a dinner reservation at Taberna Real for their anniversary on March 14th.', 'She completed a run in Parque das Nações, 10km in 58 minutes and 12 seconds.']) assert.ok(!codeDetail(t), t);
+});

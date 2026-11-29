@@ -32,6 +32,15 @@ export const PROFILE_SCHEMA = {
 const MAX_CHARS = 12000;
 const squash = (s: string) => s.toLowerCase().replace(/[\s ]+/g, ' ').replace(/[‘’`]/g, "'").replace(/[“”]/g, '"').trim();
 
+/**
+ * Code details the prompt asks to skip but a small model still writes (probe on a demo store, 30 Nov: commit
+ * messages, file paths, endpoints, function names were a fifth of the lines): code spans, paths and file names,
+ * commits, branches, endpoints, versions.
+ */
+export function codeDetail(text: string): boolean {
+  return /`|\b[\w-]+\/[\w./-]*\.\w{1,5}\b|\bsrc\/|\b\w+\.(?:rs|ts|js|py|go|java|json|ya?ml|toml|sql|mjs|tsx)\b|\bcommit(?:s|ted)?\b|\bbranch\b|\bPR\b|\bpull request\b|\bendpoint\b|\bv\d+\.\d+(?:\.\d+)?\b|\b\w+_\w+\(|\bfunction named\b/i.test(text);
+}
+
 /** Lines whose quote is in the record (spacing, case and curly quotes aside), at most 8, no duplicates. */
 export function keepLines(raw: string, record: string): { text: string; quote: string }[] {
   let parsed: unknown;
@@ -42,7 +51,7 @@ export function keepLines(raw: string, record: string): { text: string; quote: s
   for (const l of lines) {
     const text = typeof l?.text === 'string' ? l.text.trim() : '', quote = typeof l?.quote === 'string' ? l.quote.trim() : '';
     if (text.length < 8 || text.length > 300 || quote.length < 6 || quote.length > 600) continue;
-    if (!hay.includes(squash(quote)) || seen.has(squash(text))) continue;
+    if (!hay.includes(squash(quote)) || seen.has(squash(text)) || codeDetail(text)) continue;
     seen.add(squash(text));
     out.push({ text, quote });
     if (out.length === 8) break;
