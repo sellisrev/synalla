@@ -44,7 +44,8 @@ synalla-memory import               # reads your sessions
 synalla-memory import-mail <file.mbox>  # your mail, e.g. a Google Takeout export
 synalla-memory import-notes <folder>    # Markdown and text notes
 synalla-memory check-with builtin      # optional: a small local model checks imports (below)
-synalla-memory serve                # the MCP server: add this command to your agent's MCP settings
+synalla-memory connect              # switches it on in Claude Code, Claude Desktop, Codex, OpenCode, Hermes, OpenClaw
+synalla-memory serve                # the MCP server the agents start (connect sets this up)
 synalla-memory backup-to folder <your cloud folder>
 synalla-memory backup
 synalla-memory status

@@ -40,6 +40,9 @@ import { McpServer, serveStdio } from './mcp.ts';
 import { backup, restore, folderTarget, webdavTarget, s3Target, listSnapshots, type Target } from './backup.ts';
 import { exportPlain } from './export.ts';
 import { httpChatModel, extractPending } from './facts.ts';
+import { connectAll, disconnectAll, type ConnectEnv } from './connect.ts';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { checkModel, type CheckModel, secretsByModel, scrubItemWithModel, speaksToAgentModel } from './checks.ts';
 
 export interface Config {
@@ -78,6 +81,8 @@ export interface Env {
   openclawDir?: string;
   /** Starts the built-in embedding server (tests inject a fake; the default downloads pinned files on first use). */
   startBuiltin?: (home: string, dim: number, gpu?: 'vulkan') => Promise<{ url: string; stop(): void }>;
+  /** Where agents are looked for and connected (tests use a sandbox). */
+  connectEnv?: ConnectEnv;
   /** The user's home folder, where agents keep their skills (tests point it elsewhere). */
   userHome?: string;
   /** Starts the built-in check model (tests inject a fake; the default downloads the pinned model on first use). */
@@ -555,6 +560,25 @@ export async function main(argv: string[], env: Env): Promise<number> {
         env.out(`Installed the Synalla memory skill for ${who} in ${dest}. Start a new session for it to load.\n`);
         return 0;
       }
+      case 'connect':
+      case 'disconnect': {
+        // Switch the memory on (or off again) in every agent on this computer: Claude Code, Claude Desktop, Codex,
+        // OpenCode, Hermes, OpenClaw. The MCP command is this very program, by absolute path.
+        const cenv = env.connectEnv ?? systemConnectEnv(env.userHome ?? homedir());
+        if (cmd === 'disconnect') {
+          const r = disconnectAll(cenv, env.home);
+          if (r.length === 0) env.out('No agent was connected by Synalla memory on this computer.\n');
+          for (const x of r) env.out(`${x.ok ? 'Done' : 'Check'}: ${x.agent}: ${x.detail}\n`);
+          return r.every(x => x.ok) ? 0 : 1;
+        }
+        const bin = fileURLToPath(new URL('../bin/synalla-memory.mjs', import.meta.url));
+        const server = { command: process.execPath, args: [bin, 'serve'] };
+        const out = connectAll(cenv, server, env.home);
+        for (const o of out) if (o.status !== 'not found') env.out(`${o.name}: ${o.status}${o.detail ? ` (${o.detail})` : ''}\n`);
+        const found = out.filter(o => o.status !== 'not found');
+        if (found.length === 0) env.out('No supported agent found on this computer (Claude Code, Claude Desktop, Codex, OpenCode, Hermes, OpenClaw).\n');
+        return out.some(o => o.status === 'failed') ? 1 : 0;
+      }
       case 'log': {
         // What each agent was given from the memory, newest first (the recall log).
         const hours = rest[0] === '--hours' ? Number(rest[1]) : 24;
@@ -614,13 +638,27 @@ export async function main(argv: string[], env: Env): Promise<number> {
         } finally { store.close(); }
       }
       default:
-        env.out('usage: synalla-memory init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
+        env.out('usage: synalla-memory init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | connect | disconnect | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
         return cmd ? 2 : 0;
     }
   } catch (e) {
     env.err(`synalla-memory: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
   }
+}
+
+/** The real computer: commands on the PATH, Claude Desktop's config folder per platform. */
+export function systemConnectEnv(home: string): ConnectEnv {
+  const win = process.platform === 'win32';
+  const appData = win ? (process.env['APPDATA'] ?? join(home, 'AppData', 'Roaming'))
+    : process.platform === 'darwin' ? join(home, 'Library', 'Application Support') : (process.env['XDG_CONFIG_HOME'] ?? join(home, '.config'));
+  const run = (c: string, args: string[]) => {
+    // npm-installed agents are .cmd shims on Windows, which need the shell; quote what the shell would split
+    const a = win ? args.map(x => (/[\s"&|<>^()]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)) : args;
+    const r = spawnSync(c, a, { encoding: 'utf8', shell: win, timeout: 60000, windowsHide: true });
+    return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+  };
+  return { home, appData, run, has: c => run(win ? 'where' : 'which', [c]).status === 0 };
 }
 
 export function defaultEnv(): Env {

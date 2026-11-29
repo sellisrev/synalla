@@ -4,6 +4,11 @@ Synalla memory is an MCP server that your agent starts as a local command: `syna
 writes only your encrypted store. Set it up once with `synalla-memory init` and `synalla-memory import` (see the
 README), then add it to your agent below.
 
+`synalla-memory connect` does this for every agent it finds on the computer (Claude Code, Claude Desktop, Codex,
+OpenCode, Hermes, OpenClaw): it uses the agent's own command where there is one, otherwise adds one entry to its
+config file after copying the file to a backup. `synalla-memory disconnect` takes out exactly what it put in. The
+sections below are for doing it by hand.
+
 On a machine without a keychain (a Linux server, WSL, a container), also pass `SYNALLA_MEMORY_PASSPHRASE` in the
 server's environment, as shown in each example.
 

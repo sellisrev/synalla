@@ -254,3 +254,18 @@ test('log shows what each agent was given; allow lifts the pause for a while; --
     assert.match(a.outText(), /The usual limits apply again/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('connect and disconnect go through the agent finder, with this program as the MCP command', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'synalla-cli-'));
+  try {
+    const appData = join(root, 'appdata'); mkdirSync(join(appData, 'Claude'), { recursive: true });
+    const a = env(join(root, 'home'), { connectEnv: { home: join(root, 'user'), appData, has: () => false, run: () => ({ status: 1, out: '' }) } });
+    assert.equal(await main(['connect'], a), 0);
+    assert.match(a.outText(), /Claude Desktop: connected \(restart Claude Desktop to see it\)/);
+    const cfg = JSON.parse(readFileSync(join(appData, 'Claude', 'claude_desktop_config.json'), 'utf8'));
+    assert.equal(cfg.mcpServers['synalla-memory'].command, process.execPath);
+    assert.match(cfg.mcpServers['synalla-memory'].args[0], /bin[/\\]synalla-memory\.mjs$/);
+    assert.equal(await main(['disconnect'], a), 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(appData, 'Claude', 'claude_desktop_config.json'), 'utf8')).mcpServers, {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
