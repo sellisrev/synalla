@@ -217,7 +217,7 @@ export function htmlToText(h: string): string {
     if (!closing && BLOCK.has(name)) out += '\n';
     else if (!closing && (name === 'td' || name === 'th')) out += ' ';
   }
-  return entities(out);
+  return wellFormed(entities(out));
 }
 
 /** Style rules leaking from badly built plain-text parts ("selector { a: b; c: d }", up to 300 characters of selector on

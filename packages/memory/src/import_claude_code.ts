@@ -32,7 +32,8 @@ const WRAPPERS = ['system-reminder', 'task-notification', 'local-command-caveat'
 const WRAPPER_RE = new RegExp(`<(${WRAPPERS.join('|')})\\b[^>]*>[\\s\\S]*?</\\1>`, 'g');
 
 export function cleanUserText(text: string): string {
-  return text.replace(WRAPPER_RE, '').replace(/^\[Image[^\]\n]*\]\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  return text.replace(WRAPPER_RE, '').replace(/^\[Image[^\]\n]*\]\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
 }
 
 export interface SessionItem { id: string; date: string; source: string; title: string; text: string; turns: number }

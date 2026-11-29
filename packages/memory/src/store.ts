@@ -399,7 +399,9 @@ export class MemoryStore {
 
   /** Text as stored: secrets and money and ID numbers replaced by their stand-ins (see the header). */
   #hide(text: string, extra: readonly string[] = []): string {
-    return pseudonymize(text, this.#vault, extra) as string;
+    // broken UTF-16 (a lone surrogate from a damaged file) becomes U+FFFD, so stored text is always valid Unicode
+    const ok = text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
+    return pseudonymize(ok, this.#vault, extra) as string;
   }
 
   /** `text` with its stand-ins replaced by the kept values. For this machine only: never return it to an agent. */
