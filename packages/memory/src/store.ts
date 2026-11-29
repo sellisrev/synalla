@@ -122,7 +122,14 @@ CREATE TABLE IF NOT EXISTS wants(wid INTEGER PRIMARY KEY, item TEXT NOT NULL REF
   closed_at TEXT, closed_by TEXT, closed_quote TEXT);
 CREATE TABLE IF NOT EXISTS want_scans(item TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, at TEXT NOT NULL,
   opened INTEGER NOT NULL, closed INTEGER NOT NULL, error TEXT);
+CREATE TABLE IF NOT EXISTS recall_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, agent TEXT NOT NULL,
+  tool TEXT NOT NULL, query TEXT NOT NULL, items TEXT NOT NULL, paused INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS recall_log_at ON recall_log(at);
+CREATE INDEX IF NOT EXISTS recall_log_session ON recall_log(session, at);
 `;
+
+/** One line of the recall log: an answer given to an agent (or paused), and which records were in it. */
+export interface RecallLogEntry { at: number; session: string; agent: string; tool: string; query: string; items: string[]; paused: boolean }
 
 /** Normalise to unit length, then quantise to int8 (round(x * 127)). Dot products of these rank like cosine. */
 export function quantize(v: Float32Array): Int8Array {
@@ -685,6 +692,40 @@ export class MemoryStore {
       OR superseded_on >= @since ORDER BY max(mentioned_at, coalesce(valid_from, ''), coalesce(superseded_on, '')) DESC, fid DESC
       LIMIT @limit`).all({ since, limit }) as { fid: number }[]).map(r => r.fid);
     return this.facts(ids);
+  }
+
+  /** One answer an agent was given, or refused (paused), with the records in it: the owner's recall log. */
+  logRecall(e: RecallLogEntry): void {
+    this.#db.prepare(`INSERT INTO recall_log(at, session, agent, tool, query, items, paused) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(e.at, e.session, e.agent, e.tool, e.query.slice(0, 2000), JSON.stringify(e.items), e.paused ? 1 : 0);
+  }
+
+  /**
+   * The answers that gave records to one agent session (or to every session, `session` null) since `since` (ms),
+   * oldest first: what the bulk-pull pause counts. Answers that gave nothing are left out.
+   */
+  recallPulls(session: string | null, since: number): { at: number; items: string[] }[] {
+    return (this.#db.prepare(`SELECT at, items FROM recall_log WHERE (@session IS NULL OR session = @session) AND at >= @since
+      AND paused = 0 AND items != '[]' ORDER BY at, id`).all({ session, since }) as { at: number; items: string }[])
+      .map(r => ({ at: r.at, items: JSON.parse(r.items) as string[] }));
+  }
+
+  /** The recall log since `since` (ms), newest first, for the owner. */
+  recallLog(since: number, limit = 500): RecallLogEntry[] {
+    return (this.#db.prepare(`SELECT at, session, agent, tool, query, items, paused FROM recall_log WHERE at >= ? ORDER BY at DESC, id DESC
+      LIMIT ?`).all(since, limit) as (Omit<RecallLogEntry, 'items' | 'paused'> & { items: string; paused: number })[])
+      .map(r => ({ ...r, items: JSON.parse(r.items) as string[], paused: r.paused === 1 }));
+  }
+
+  /** Until when (ms) the owner lifted the bulk-pull pause for every agent, or null. */
+  recallAllowedUntil(): number | null {
+    const r = this.#db.prepare(`SELECT v FROM meta WHERE k = 'recall_allowed_until'`).get() as { v: string } | undefined;
+    return r ? Number(r.v) : null;
+  }
+
+  allowRecallUntil(until: number | null): void {
+    if (until === null) this.#db.prepare(`DELETE FROM meta WHERE k = 'recall_allowed_until'`).run();
+    else this.#db.prepare(`INSERT INTO meta(k, v) VALUES ('recall_allowed_until', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(until));
   }
 
   /**

@@ -48,7 +48,15 @@ synalla-memory serve                # the MCP server: add this command to your a
 synalla-memory backup-to folder <your cloud folder>
 synalla-memory backup
 synalla-memory status
+synalla-memory log                  # what each agent read from your memory, and anything paused
+synalla-memory allow                # let agents read beyond the usual limits for an hour (--stop ends it)
 ```
+
+**Every agent read is logged and limited.** The log (`synalla-memory log`, kept in the encrypted store) shows which
+agent asked what and how many records each answer gave. One agent session may be given at most 300 different records
+an hour and 1,500 a day, and all agents together 3,000 a day; normal work stays far below. An agent tricked by a
+planted message into copying your memory out is paused there and told so, until the older reads age out or you allow
+more.
 
 `check-with` lets a chat model check what you import: a second look for passwords and keys the rules miss, and a
 warning on mail and notes that try to give orders to your AI assistant (prompt injection).
@@ -85,7 +93,8 @@ clean Windows Sandbox with `tools/sandbox/run.ps1`.
 - Results reach your agent as records marked untrusted; this package cannot see what the agent's model does with them.
 - Encryption protects a machine that is off or locked. Anyone using your unlocked session can read the keychain, as
   with any keychain.
-- An agent with a shell running as your user can read what your user can read, with or without this package.
+- An agent with a shell running as your user can read what your user can read, with or without this package. The read limits
+  above bind agents that reach the memory through its tools only.
 - Without the recovery code, a lost machine means a lost memory. Keep the code in a password manager or on paper.
 - A readable export is not encrypted: anyone who can open that folder can read it.
 

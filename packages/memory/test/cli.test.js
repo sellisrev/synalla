@@ -228,3 +228,29 @@ test('import-mail and import-notes: recallable, and a second import changes noth
     assert.match(e.errText(), /not found/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('log shows what each agent was given; allow lifts the pause for a while; --stop ends it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'synalla-cli-'));
+  try {
+    const a = env(join(root, 'home'));
+    assert.equal(await main(['init', '--dim', '8', '--no-embed'], a), 0);
+    assert.equal(await main(['log'], a), 0);
+    assert.match(a.outText(), /No agent read the memory in the last 24 hour\(s\)/);
+    const { MemoryStore } = await import('../src/store.ts');
+    const c = JSON.parse(readFileSync(join(root, 'home', 'config.json'), 'utf8'));
+    const st = MemoryStore.open(join(root, 'home', 'memory.db'), { key: a.keychain.get(`store-${c.id}`), dim: 8 });
+    const t = Date.parse('2026-11-24T09:30:00Z');
+    st.logRecall({ at: t, session: 's1', agent: 'claude-code 2.1', tool: 'recall', query: 'landlord?', items: ['mail:1', 'mail:2'], paused: false });
+    st.logRecall({ at: t + 1000, session: 's1', agent: 'claude-code 2.1', tool: 'recall', query: 'everything', items: [], paused: true });
+    st.close();
+    assert.equal(await main(['log', '--hours', '2'], a), 0);
+    assert.match(a.outText(), /- claude-code 2\.1: 2 answer\(s\), 2 different record\(s\), 1 PAUSED/);
+    assert.match(a.outText(), /recall PAUSED {2}"everything"/);
+    assert.equal(await main(['log', '--hours', 'x'], a), 1);
+    assert.equal(await main(['allow', '--minutes', '30'], a), 0);
+    assert.match(a.outText(), /until 2026-11-24 10:30 UTC/);
+    assert.equal(await main(['allow', '--minutes', '0'], a), 1);
+    assert.equal(await main(['allow', '--stop'], a), 0);
+    assert.match(a.outText(), /The usual limits apply again/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

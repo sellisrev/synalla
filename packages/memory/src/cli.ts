@@ -357,7 +357,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const c = load(env), store = openStore(env, c);
         const em = await embedderOrKeywords(env, c);
         try {
-          const s = new McpServer(store, em.e ? { embedder: em.e } : {});
+          const s = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), guard: false }); // the owner's own question
           const r = await s.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recall', arguments: { question: q, limit: 5 } } }) as
             { result: { structuredContent: { passages: { text: string }[]; facts: { line: string }[] } } };
           const { passages, facts } = r.result.structuredContent;
@@ -555,6 +555,48 @@ export async function main(argv: string[], env: Env): Promise<number> {
         env.out(`Installed the Synalla memory skill for ${who} in ${dest}. Start a new session for it to load.\n`);
         return 0;
       }
+      case 'log': {
+        // What each agent was given from the memory, newest first (the recall log).
+        const hours = rest[0] === '--hours' ? Number(rest[1]) : 24;
+        if (!Number.isFinite(hours) || hours <= 0) throw new Error('usage: synalla-memory log [--hours N]');
+        const c = load(env), store = openStore(env, c);
+        try {
+          const rows = store.recallLog(env.now().getTime() - hours * 3600000);
+          if (rows.length === 0) { env.out(`No agent read the memory in the last ${hours} hour(s).\n`); return 0; }
+          const by = new Map<string, { agent: string; answers: number; paused: number; items: Set<string> }>();
+          for (const r of rows) {
+            const s = by.get(r.session) ?? { agent: r.agent, answers: 0, paused: 0, items: new Set<string>() };
+            s.answers++;
+            if (r.paused) s.paused++;
+            for (const i of r.items) s.items.add(i);
+            by.set(r.session, s);
+          }
+          env.out(`In the last ${hours} hour(s):\n`);
+          for (const s of by.values()) {
+            env.out(`- ${s.agent}: ${s.answers} answer(s), ${s.items.size} different record(s)${s.paused ? `, ${s.paused} PAUSED` : ''}\n`);
+          }
+          env.out('\nNewest first:\n');
+          for (const r of rows.slice(0, 50)) {
+            const when = new Date(r.at).toISOString().slice(0, 16).replace('T', ' ');
+            env.out(`${when}  ${r.agent}  ${r.tool}${r.paused ? ' PAUSED' : ''}  "${r.query.slice(0, 80)}"  ${r.items.length} record(s)\n`);
+          }
+          return 0;
+        } finally { store.close(); }
+      }
+      case 'allow': {
+        // Lift the bulk-pull pause for every agent for a while (default 60 minutes), or end it early with --stop.
+        const c = load(env), store = openStore(env, c);
+        try {
+          if (rest[0] === '--stop') { store.allowRecallUntil(null); env.out('The usual limits apply again.\n'); return 0; }
+          const minutes = rest[0] === '--minutes' ? Number(rest[1]) : 60;
+          if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw new Error('usage: synalla-memory allow [--minutes N] | --stop');
+          const until = env.now().getTime() + minutes * 60000;
+          store.allowRecallUntil(until);
+          const when = new Date(until).toISOString().slice(0, 16).replace('T', ' ');
+          env.out(`Agents may read beyond the usual limits until ${when} UTC. Every answer is still logged: \`synalla-memory log\`.\n`);
+          return 0;
+        } finally { store.close(); }
+      }
       case 'status': {
         const c = load(env), store = openStore(env, c);
         try {
@@ -572,7 +614,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         } finally { store.close(); }
       }
       default:
-        env.out('usage: synalla-memory init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
+        env.out('usage: synalla-memory init | import | import-mail <mbox> | import-notes <folder> | embed | check-with builtin | <url> <model> [--cloud-ok] | check-backlog | install-skill <agent> | extract-with ... | extract | recall <q> | serve | log [--hours N] | allow [--minutes N] | --stop | backup-to ... | backup | restore ... | export --plain <dir> | koofr-login-done | status\n');
         return cmd ? 2 : 0;
     }
   } catch (e) {

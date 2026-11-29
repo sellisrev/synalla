@@ -29,7 +29,8 @@ export { ensureModels, startEmbedServer, download, serverAssetKey, SERVER_ASSETS
 export type { Asset, Sidecar } from './models.ts';
 export { extractionPrompt, checkFacts, factLine, itemText, extractPending, httpChatModel, FACTS_SCHEMA, ITEM_CHARS, MAX_FACTS } from './facts.ts';
 export type { ChatModel, HttpChatOptions } from './facts.ts';
-export type { Fact, FactInput } from './store.ts';
+export type { Fact, FactInput, RecallLogEntry } from './store.ts';
+export { LIMITS as RECALL_LIMITS, decide as recallDecision } from './recall_guard.ts';
 export { s3Target, signS3 } from './backup.ts';
 export type { S3Options } from './backup.ts';
 export { guardFetch, sameOrigin, domains, isLoopback, MODEL_HOSTS, egressLog, resetEgressLog, EgressRefused } from './egress.ts';
