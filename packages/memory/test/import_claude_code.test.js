@@ -93,3 +93,10 @@ test('importClaudeCode: imports changed files only, replaces a session, reports 
     store.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a byte-order mark at the start of a session file is not data', () => {
+  const rec = o => JSON.stringify({ sessionId: 's1', timestamp: '2026-11-20T09:00:00Z', ...o });
+  const s = parseSession('﻿' + rec({ type: 'user', message: { content: 'Our standup moved to 9:15.' } }) + '\n'
+    + rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } }));
+  assert.match(s.text, /^User: Our standup moved to 9:15\./);
+});

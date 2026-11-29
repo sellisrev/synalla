@@ -60,7 +60,7 @@ export function parseSession(jsonl: string): SessionItem | null {
   if (typeof jsonl !== 'string') throw new TypeError('jsonl must be a string');
   const turns: string[] = [];
   let sessionId = '', date = '', aiTitle = '', firstUser = '';
-  jsonl.split(/\r?\n/).forEach((raw, i) => {
+  jsonl.replace(/^﻿/, '').split(/\r?\n/).forEach((raw, i) => { // a byte-order mark (Windows editors) is not data
     const line = i + 1;
     if (!raw.trim()) return;
     let r: Rec;
