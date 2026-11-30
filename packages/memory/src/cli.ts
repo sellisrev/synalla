@@ -31,6 +31,7 @@ import { toRecoveryCode, fromRecoveryCode } from './recovery_code.ts';
 import { importClaudeCode } from './import_claude_code.ts';
 import { readHermes, hermesDbPath } from './import_hermes.ts';
 import { readOpenClaw, openclawStateDir } from './import_openclaw.ts';
+import { readCodex, codexHome, readOpenCode, opencodeDbPath, readPi, piAgentDir, type SessionRead } from './import_sessions.ts';
 import { readMbox, readNotes, type MailStats } from './import_mail.ts';
 import { httpEmbedder, type Embedder } from './embed.ts';
 import { ensureModels, startEmbedServer, startChatServer, ensureCheckModel, isCheckModelName, CHECK_MODELS, EMBED_MODEL,
@@ -72,6 +73,9 @@ export interface Config {
   claudeCodeSeen?: Record<string, number>;
   hermesSeen?: Record<string, string>;
   openclawSeen?: Record<string, string>;
+  codexSeen?: Record<string, string>;
+  opencodeSeen?: Record<string, string>;
+  piSeen?: Record<string, string>;
   extract?: { url: string; model: string; owner: string; cloudAgreedAt?: string };
 }
 
@@ -86,6 +90,11 @@ export interface Env {
   hermesDb?: string;
   /** OpenClaw's state directory (default OPENCLAW_STATE_DIR or ~/.openclaw). */
   openclawDir?: string;
+  /** Codex home, OpenCode database, pi agent folder. Set by defaultEnv() only: an Env built elsewhere (tests,
+   *  benchmarks) leaves them out and their sessions are not read, so no test can read the owner's real history. */
+  codexHome?: string;
+  opencodeDb?: string;
+  piDir?: string;
   /** Starts the built-in embedding server (tests inject a fake; the default downloads pinned files on first use). */
   startBuiltin?: (home: string, dim: number, gpu?: 'vulkan') => Promise<{ url: string; stop(): void }>;
   /** The first-run page (tests inject a fake), how a link is opened, and how long the page waits for a visit. */
@@ -273,7 +282,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
           const skip = !!c.check && !rest.includes('--check');
           let ck: Awaited<ReturnType<typeof openCheck>> = null; // started on the first new session
           const memo = new Map<string, string[]>();
-          let r: Awaited<ReturnType<typeof importClaudeCode>>, hermesFailed = false, openclawFailed = false, deferred = 0;
+          let r: Awaited<ReturnType<typeof importClaudeCode>>, hermesFailed = false, openclawFailed = false, moreFailed = false, deferred = 0;
           try {
             const add = async (it: Parameters<MemoryStore['addItem']>[0] & { title: string; text: string; chunks: string[] }) => {
               if (!skip && c.check && !ck) ck = await openCheck(env, c);
@@ -303,12 +312,26 @@ export async function main(argv: string[], env: Env): Promise<number> {
               if (os.size > 0) env.out(`OpenClaw: ${o.items.length} session(s) imported.\n`);
               for (const f of o.failed) { openclawFailed = true; env.err(`OpenClaw (agent ${f.agent}): ${f.error}\n`); }
             } catch (e) { openclawFailed = true; env.err(`OpenClaw: ${(e as Error).message}\n`); }
+            const more: [string, 'codexSeen' | 'opencodeSeen' | 'piSeen', string | undefined, (where: string, seen: Map<string, string>) => SessionRead][] = [
+              ['Codex', 'codexSeen', env.codexHome, readCodex], ['OpenCode', 'opencodeSeen', env.opencodeDb, readOpenCode], ['pi', 'piSeen', env.piDir, readPi]];
+            for (const [name, key, where, read] of more) {
+              if (!where) continue;
+              try {
+                const ss = new Map(Object.entries(c[key] ?? {}));
+                const o = read(where, ss);
+                for (const it of o.items) await add(it);
+                c[key] = Object.fromEntries(ss);
+                save(env, c);
+                if (ss.size > 0) env.out(`${name}: ${o.items.length} session(s) imported.\n`);
+                for (const f of o.failed) { moreFailed = true; env.err(`${name} (${f.where}): ${f.error}\n`); }
+              } catch (e) { moreFailed = true; env.err(`${name}: ${(e as Error).message}\n`); }
+            }
           } finally { (ck as { stop(): void } | null)?.stop(); } // set inside add(), which TypeScript cannot follow
           if (deferred) env.out(`Model checks left for later on ${deferred} session(s) (first import); the rules ran. `
             + 'Run `synalla-memory check-backlog` when the computer is free.\n');
           const em = await embedderOrKeywords(env, c); // the items are saved; vectors can follow with `embed`
           try { if (em.e) env.out(`Embedded ${await embedMissing(store, em.e)} new chunk(s).\n`); } finally { em.stop(); }
-          return r.failed.length > 0 || hermesFailed || openclawFailed ? 1 : 0;
+          return r.failed.length > 0 || hermesFailed || openclawFailed || moreFailed ? 1 : 0;
         } finally { store.close(); }
       }
       case 'import-mail':
@@ -781,5 +804,8 @@ export function defaultEnv(): Env {
     err: s => process.stderr.write(s),
     readStdin: async () => { let s = ''; for await (const d of process.stdin) s += d; return s; },
     now: () => new Date(),
+    codexHome: codexHome(),
+    opencodeDb: opencodeDbPath(),
+    piDir: piAgentDir(),
   };
 }

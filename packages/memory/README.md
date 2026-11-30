@@ -1,6 +1,6 @@
 # Synalla memory
 
-Owned memory for the agents you already run (Claude Code, Hermes, any MCP client). It is stored on your machine,
+Owned memory for the agents you already run (Claude, Codex, OpenCode, pi, Hermes, OpenClaw, any MCP client). It is stored on your machine,
 encrypted, filled automatically from your agent sessions, and backed up where you choose. It is useful on its own;
 joining the Synalla network is optional.
 
@@ -8,8 +8,8 @@ Status: early work, not released. Node 22.18 or later.
 
 ## What it does
 
-- **Imports** your Claude Code, Hermes and OpenClaw sessions: what you wrote and what the agent answered. Tool output, the
-  agent's reasoning and subagent runs are left out.
+- **Imports** your past Claude Code, Codex, OpenCode, pi, Hermes and OpenClaw sessions: what you wrote and what the agent answered. Tool output, the
+  agent's reasoning, text the agent injects itself and subagent runs are left out.
 - **Hides private values behind stand-ins** before anything is stored: secrets (passwords, keys, codes) and money and
   ID numbers (IBAN, card, social security, tax and passport numbers). Each becomes a stand-in that says what it is and
   stays the same everywhere, like `⟦IBAN 2⟧` or `⟦Wi-Fi password 1⟧`, so your agent can still reason with it. The
