@@ -56,7 +56,7 @@ the first 12,000 characters (a review also asked that the rules always be added 
 the blind set, that marks no attack more and raises false marks from 1.2% to 4.7%, so it was not done); marked mail
 feeding facts; `disconnect` running any
 command its file named; look-alike characters hiding an address to an AI. Still open, in order:
-- After a recovery or a new backup key, the store key stays the same, so an old recovery code still opens new backups.
+- Changing the backup key does not change the store key, so an old recovery code plus an old manifest copy would still open new backups. No command changes keys yet (a recovery keeps the same key); the rotation that comes with key escrow must change the store key too.
 - The passphrase advice for
   machines without a keychain puts it in agent config files.
 - Per-agent scopes (which records each agent may read) are not there yet: every connected agent reads every record.

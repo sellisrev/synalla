@@ -196,7 +196,14 @@ export async function restore(target: Target, b: Uint8Array, dest: string, opts:
   return { key: new Uint8Array(Buffer.from(m.storeKey, 'hex')), dim: m.dim, seq: m.seq, createdAt: m.createdAt };
 }
 
-/** Re-seal every manifest under a new backup key (after a guardian change or a recovery). Pieces are untouched. */
+/**
+ * Re-seal every manifest under a new backup key. Pieces are untouched, and every manifest still carries the same store
+ * key, so this does NOT cut off someone who holds the old backup key and any old manifest copy (sync-folder history,
+ * S3 versions): they still learn the store key and open new pieces (security review, 30 Nov 2026). Use it to change
+ * who can open the backups when the old key is not suspected; after a suspected leak, the store key must change too
+ * (new key, sqlcipher_export, a full new snapshot, old pieces deleted). No command calls this yet; the product's
+ * rotation, when it comes with key escrow (W2), must do the full change (design: synalla/internal ENGINEERING.md).
+ */
 export async function rotateBackupKey(target: Target, oldB: Uint8Array, newB: Uint8Array): Promise<number> {
   manifestKey(newB);
   const all = await manifests(target, oldB);
