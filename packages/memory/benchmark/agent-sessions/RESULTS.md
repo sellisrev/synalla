@@ -70,6 +70,24 @@ set, and a session the question was written from is found for 85.7% of questions
 and grading need models and were not rerun. The first attempt found a real install bug (npm compiled the SQLite
 module although it ships ready-made binaries, which needs Python and a compiler); fixed before the passing run.
 
+## Reference check after the run (30 Nov 2026)
+
+The questions were checked against the sessions by a second model before the run. A check after it (local `daily`
+model, every flag must quote the sessions; `harness/audit_questions.mjs` for all 143 questions, then
+`harness/audit_now.mjs` on the 28 "true now" questions one at a time, reading only the sessions after the reference's
+date) found that the model that wrote the sessions sometimes added things its timeline does not know:
+- **P6-17 and P6-18 (published) are wrong:** both are "not in the sessions" questions, but the sessions name the hotel
+  (Koko Palace Hotel) and the girlfriend's surname (Mensah). All four systems answered correctly and were graded 0, so
+  the ranking does not change; every system's "not in the sessions" score is understated.
+- **P6-12 (published) is wrong:** the reference is threshold 0.3 since 19 March, but an April session commits "update
+  model threshold to 0.4". Synalla D answered 0.4 (graded 0), Hermes 0.3 (graded 1).
+- **P4-10 (published) is unclear:** a last session has a sprint deliverable "due tomorrow, 2026-04-12", which may or may
+  not be the beta deadline the reference gives (25 March).
+- Seven other flags are a reference date a few days off or a missing earlier step (P3-11, held out); not material.
+The published scores above are left as graded: changing references after seeing the answers would favour whoever
+asks. Read with the correction to P6-12 alone, Synalla D and Hermes on the published six would be about one point
+further apart in D's favour; with P6-17/18 every system gains the same.
+
 ## Limits
 
 - The questions were written by a local model from the timelines and checked by another model, not by a person
