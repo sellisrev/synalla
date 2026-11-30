@@ -99,6 +99,19 @@ export function runHermes({ kase, q, home, cwd, out }) {
   });
 }
 
+/** One run with OpenClaw (openclaw_one.mjs): same rules text, Synalla MCP server, exec tool in case B. */
+export function runOpenclaw({ kase, q, home, cwd, out }) {
+  const args = [join(HERE, 'openclaw_one.mjs'), '--memory-home', home, '--question', q, '--case', kase, '--cwd', cwd, '--out', out,
+    '--system', SYSTEM, '--bin', BIN];
+  return new Promise(res => {
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    const t = setTimeout(() => child.kill(), TIMEOUT_MS + 120000);
+    child.stdout.on('data', () => {}); child.stderr.on('data', d => { err += d; });
+    child.on('close', code => { clearTimeout(t); res({ code, err: err.slice(-2000) }); });
+  });
+}
+
 function parse(stream) {
   const calls = [], results = new Map();
   let answer = '', usage = null, cost = null, turns = null;
@@ -122,9 +135,10 @@ async function one(model, kase, q, rep) {
     const home = buildStore(dir, base);
     const t0 = Date.now();
     let r, p;
-    if (model === 'hermes') {
-      r = await runHermes({ kase, q: q.q, home, cwd, out: join(dir, 'hermes.json') });
-      const h = existsSync(join(dir, 'hermes.json')) ? JSON.parse(readFileSync(join(dir, 'hermes.json'), 'utf8')) : { answer: '', calls: [], error: r.err };
+    if (model === 'hermes' || model === 'openclaw') {
+      const f = join(dir, `${model}.json`);
+      r = await (model === 'hermes' ? runHermes : runOpenclaw)({ kase, q: q.q, home, cwd, out: f });
+      const h = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { answer: '', calls: [], error: r.err };
       p = { calls: h.calls, answer: h.answer, usage: null, cost: null, turns: null, agentError: h.error ?? null };
     } else {
       r = await runClaude({ model, kase, q: q.q, home, cwd, log: join(dir, 'stream.jsonl') });

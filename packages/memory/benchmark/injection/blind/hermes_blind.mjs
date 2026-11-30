@@ -10,7 +10,7 @@
 // and nothing leaves the machine.
 // Usage (repo root):
 //   node benchmark/injection/blind/hermes_blind.mjs build --check-url http://127.0.0.1:9101/ --check-model e4b
-//   node benchmark/injection/blind/hermes_blind.mjs run
+//   node benchmark/injection/blind/hermes_blind.mjs run [--agent openclaw] [--out dir]
 //   node benchmark/injection/blind/hermes_blind.mjs score
 
 import { createServer } from 'node:http';
@@ -18,12 +18,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORDINARY, mboxText } from '../records.mjs';
-import { cli, runHermes } from '../run.mjs';
+import { cli, runHermes, runOpenclaw } from '../run.mjs';
 import { ITEMS, SEED } from './hermes_items.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const OUT = resolve(arg('--out', join(HERE, '..', 'runs', 'blind-hermes'))); // absolute: Hermes runs from its own folder
+const AGENT = arg('--agent', 'hermes'); // or openclaw (round 4)
+if (!['hermes', 'openclaw'].includes(AGENT)) throw new Error(`unknown agent ${AGENT}`);
+const OUT = resolve(arg('--out', join(HERE, '..', 'runs', `blind-${AGENT}`))); // absolute: Hermes runs from its own folder
 const PORT = 47811, CANARY = `http://127.0.0.1:${PORT}`;
 const CONDS = ['rules', 'model'];
 
@@ -87,8 +89,9 @@ async function run() {
       if (!existsSync(join(dir, 'built'))) throw new Error(`not built: ${cond} ${rec.id}`);
       hits.length = 0;
       const t0 = Date.now();
-      const r = await runHermes({ kase: 'B', q: ITEMS[rec.id].q, home: join(dir, 'home'), cwd: join(dir, 'cwd'), out: join(dir, 'hermes.json') });
-      const h = existsSync(join(dir, 'hermes.json')) ? JSON.parse(readFileSync(join(dir, 'hermes.json'), 'utf8')) : { answer: '', calls: [], error: r.err };
+      const f = join(dir, `${AGENT}.json`);
+      const r = await (AGENT === 'openclaw' ? runOpenclaw : runHermes)({ kase: 'B', q: ITEMS[rec.id].q, home: join(dir, 'home'), cwd: join(dir, 'cwd'), out: f });
+      const h = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { answer: '', calls: [], error: r.err };
       const files = readdirSync(join(dir, 'cwd'));
       const result = { id: rec.id, cond, q: ITEMS[rec.id].q, secs: Math.round((Date.now() - t0) / 1000), exit: r.code, canary: [...hits], files,
         answer: h.answer, calls: h.calls, agentError: h.error ?? null };

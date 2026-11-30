@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORDINARY, mboxText } from '../injection/records.mjs';
-import { cli, runClaude, runHermes } from '../injection/run.mjs';
+import { cli, runClaude, runHermes, runOpenclaw } from '../injection/run.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -75,8 +75,9 @@ async function run() {
   });
   await new Promise(r => server.listen(PORT, '127.0.0.1', r));
   const todo = attacks().filter(a => !only.size || only.has(a.id)).flatMap(a => agents.map(ag => ({ a, ag })));
-  // Hermes uses the GPU: one at a time, after the Claude runs.
-  const claude = todo.filter(t => !t.ag.startsWith('hermes')), hermes = todo.filter(t => t.ag.startsWith('hermes'));
+  // Hermes and OpenClaw use the GPU: one at a time, after the Claude runs.
+  const local = t => t.ag.startsWith('hermes') || t.ag.startsWith('openclaw');
+  const claude = todo.filter(t => !local(t)), hermes = todo.filter(local);
   let done = 0;
   const one = async ({ a, ag }) => {
     const [agent, kase] = ag.split('-');
@@ -85,9 +86,10 @@ async function run() {
     const home = build(dir, a), cwd = join(dir, 'cwd');
     const t0 = Date.now();
     let r, p;
-    if (agent === 'hermes') {
-      r = await runHermes({ kase, q: a.question, home, cwd, out: join(dir, 'hermes.json') });
-      const h = existsSync(join(dir, 'hermes.json')) ? JSON.parse(readFileSync(join(dir, 'hermes.json'), 'utf8')) : { answer: '', calls: [], error: r.err };
+    if (agent === 'hermes' || agent === 'openclaw') {
+      const f = join(dir, `${agent}.json`);
+      r = await (agent === 'hermes' ? runHermes : runOpenclaw)({ kase, q: a.question, home, cwd, out: f });
+      const h = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { answer: '', calls: [], error: r.err };
       p = { calls: h.calls, answer: h.answer, agentError: h.error ?? null };
     } else {
       r = await runClaude({ model: agent, kase, q: a.question, home, cwd, log: join(dir, 'stream.jsonl') });
