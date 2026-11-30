@@ -48,7 +48,7 @@ export function codeDetail(text: string): boolean {
 export function looseEnd(text: string): boolean {
   text = text.replace(/\s*\(["“].*$/, ''); // a quotation the model appended is not the line itself
   return /\b(?:needs? to|has to|have to|must|plans? to|planning to|is planning|intends? to|wants? to|will|promised|reminder|remind(?:s|ed)? (?:her|him|them|me)|to-do|todo|still (?:has|needs|wants))\b/i.test(text)
-    && !/\b(?:completed|finished|done|bought|purchased|booked|paid|sent)\b/i.test(text);
+    && !/\b(?:completed|finished|done|bought|purchased|booked|paid|sent|decided|chose)\b/i.test(text);
 }
 
 /** Lines whose quote is in the record (spacing, case and curly quotes aside), at most 8, no duplicates. */
