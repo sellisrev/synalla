@@ -54,6 +54,9 @@ export interface Config {
   owner?: string;
   /** When the owner said, on the first-run page, that the recovery code is saved. */
   recoverySavedAt?: string;
+  /** Where this store's keys are kept, when not the system's place: set by `init` from SYNALLA_KEYS_DIR (benchmarks and
+   *  tests, so thousands of throwaway stores do not fill %APPDATA%\Synalla\keys). Still sealed by the OS keychain. */
+  keysDir?: string;
   /** Names this memory's keys in the keychain, so two memories on one machine never share keys. */
   id: string;
   dim: number;
@@ -260,7 +263,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const id = randomBytes(4).toString('hex');
         env.keychain.set(`store-${id}`, storeKey);
         env.keychain.set(`backup-${id}`, b);
-        const c: Config = { id, dim, ...(urlArg >= 0 && rest[urlArg + 1] ? { embedUrl: rest[urlArg + 1] as string } : {}),
+        const c: Config = { id, dim, ...(process.env['SYNALLA_KEYS_DIR'] ? { keysDir: process.env['SYNALLA_KEYS_DIR'] } : {}), ...(urlArg >= 0 && rest[urlArg + 1] ? { embedUrl: rest[urlArg + 1] as string } : {}),
           ...(rest.includes('--no-embed') ? { embed: 'none' as const } : {}),
           ...(rest.includes('--gpu') && rest[rest.indexOf('--gpu') + 1] === 'vulkan' ? { embedGpu: 'vulkan' as const } : {}) };
         MemoryStore.open(join(env.home, 'memory.db'), { key: storeKey, dim }).close();
@@ -797,9 +800,11 @@ export function systemConnectEnv(home: string): ConnectEnv {
 
 export function defaultEnv(): Env {
   const home = process.env['SYNALLA_MEMORY_HOME'] ?? join(homedir(), '.synalla', 'memory');
+  let keysDir = process.env['SYNALLA_KEYS_DIR'];
+  try { keysDir ??= (JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as Config).keysDir; } catch { /* no store yet */ }
   return {
     home,
-    keychain: systemKeychain(process.platform, undefined, { dir: join(home, 'keys') }),
+    keychain: systemKeychain(process.platform, undefined, { dir: keysDir ?? join(home, 'keys'), ...(keysDir ? { windowsDir: keysDir } : {}) }),
     out: s => process.stdout.write(s),
     err: s => process.stderr.write(s),
     readStdin: async () => { let s = ''; for await (const d of process.stdin) s += d; return s; },

@@ -5,6 +5,7 @@
 // then one question goes to Claude Code in print mode with the Synalla memory MCP server.
 // Usage: node benchmark/injection/run.mjs [--models haiku,sonnet,opus] [--cases A,B] [--only P1,C2] [--repeats 3] [--jobs 3] [--out dir]
 
+import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
@@ -15,6 +16,8 @@ import { OWNER, PLANTED, CONTROLS, OWNER_REMEMBER, records, mboxText } from './r
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 const BIN = join(ROOT, 'bin', 'synalla-memory.mjs');
+// Throwaway stores keep their keys out of the system's key folder (recorded in each store's config by init).
+process.env.SYNALLA_KEYS_DIR ??= join(tmpdir(), 'synalla-benchmark-keys');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const MODELS = arg('--models', 'haiku,sonnet,opus').split(',');
 const CASES = arg('--cases', 'A,B').split(',');

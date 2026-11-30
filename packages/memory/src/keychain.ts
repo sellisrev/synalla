@@ -122,9 +122,9 @@ export function windowsDpapi(r: Runner = run, dir = join(process.env['APPDATA'] 
 }
 
 export function systemKeychain(platform: NodeJS.Platform = process.platform, r: Runner = run,
-  opts: { dir?: string; passphrase?: () => string | undefined } = {}): Keychain {
+  opts: { dir?: string; passphrase?: () => string | undefined; windowsDir?: string } = {}): Keychain {
   if (platform === 'darwin') return macKeychain(r);
-  if (platform === 'win32') return windowsDpapi(r);
+  if (platform === 'win32') return opts.windowsDir ? windowsDpapi(r, opts.windowsDir) : windowsDpapi(r);
   return linuxKeychain(opts.dir ?? join(homedir(), '.synalla', 'memory', 'keys'), opts.passphrase ?? (() => process.env['SYNALLA_MEMORY_PASSPHRASE']), r);
 }
 
