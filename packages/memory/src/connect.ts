@@ -209,7 +209,9 @@ export function connectAll(env: ConnectEnv, server: Server, dataDir: string): Ou
   for (const c of CONNECTORS) {
     if (!c.found(env)) { out.push({ agent: c.id, name: c.name, status: 'not found', detail: '' }); continue; }
     try {
-      const r = c.connect(env, server, bak);
+      // each agent starts the server under its own name, so the read limits follow the agent across restarts
+      // (security review, 30 Nov 2026: a host that restarts its MCP servers otherwise resets the per-session limit)
+      const r = c.connect(env, { ...server, args: [...server.args, '--agent', c.id] }, bak);
       if (r.undo) undo.push(r.undo);
       out.push({ agent: c.id, name: c.name, status: r.status, detail: r.detail });
     } catch (e) {

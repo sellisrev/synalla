@@ -162,3 +162,15 @@ test('connect refuses config shapes it would break, and "already set up" means i
     assert.equal(connectAll(env, server, data).find(o => o.agent === 'hermes').status, 'already');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('serve --agent: the read limits follow the agent across server restarts', async () => {
+  const st = open();
+  try {
+    st.addItem({ id: 'n', date: '2026-11-20', source: 'notes', title: 'Flat', text: 'Our landlord is Frau Kerschbaumer.', chunks: ['Our landlord is Frau Kerschbaumer.'] });
+    await call(new McpServer(st, { agentId: 'openclaw' }), 'recall', { question: 'landlord' });
+    await call(new McpServer(st, { agentId: 'openclaw' }), 'recall', { question: 'landlord' }); // the host restarted the server
+    await call(new McpServer(st), 'recall', { question: 'landlord' });
+    assert.equal(st.recallPulls('agent:openclaw', 0).length, 2, 'both servers count against the same agent');
+    assert.equal(st.recallPulls(null, 0).length, 3);
+  } finally { st.close(); }
+});

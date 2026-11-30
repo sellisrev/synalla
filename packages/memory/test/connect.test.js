@@ -71,13 +71,13 @@ test('every agent connected once, idempotent on a second run, and fully undone',
       { 'claude-code': 'connected', 'claude-desktop': 'connected', codex: 'connected', opencode: 'connected', hermes: 'connected', openclaw: 'connected' });
     assert.ok(s.calls.some(c => c.startsWith(`claude mcp add --scope user ${SERVER_NAME} -- ${SERVER.command}`)));
     const desk = JSON.parse(readFileSync(join(s.appData, 'Claude', 'claude_desktop_config.json'), 'utf8'));
-    assert.deepEqual(desk.mcpServers[SERVER_NAME], SERVER);
+    assert.deepEqual(desk.mcpServers[SERVER_NAME], { command: SERVER.command, args: [...SERVER.args, '--agent', 'claude-desktop'] }); // each agent under its own name
     assert.equal(desk.theme, 'dark');
     assert.match(readFileSync(join(s.home, '.codex', 'config.toml'), 'utf8'), /\[mcp_servers\.synalla-memory\]\ncommand = "C:\\\\Program Files/);
     const ocNow = readFileSync(join(s.home, '.config', 'opencode', 'opencode.jsonc'), 'utf8');
     assert.match(ocNow, /\/\/ my notes/);
     const parsed = JSON.parse(ocNow.replace(/^\s*\/\/.*$/gm, ''));
-    assert.deepEqual(parsed.mcp[SERVER_NAME], { type: 'local', command: [SERVER.command, ...SERVER.args], enabled: true });
+    assert.deepEqual(parsed.mcp[SERVER_NAME], { type: 'local', command: [SERVER.command, ...SERVER.args, '--agent', 'opencode'], enabled: true });
     assert.deepEqual(parsed.permission, { edit: 'ask' });
     const hNow = readFileSync(join(s.home, '.hermes', 'config.yaml'), 'utf8');
     assert.match(hNow, /mcp_servers:\n {4}synalla-memory:\n {6}command: /);

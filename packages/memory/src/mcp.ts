@@ -149,19 +149,22 @@ export class McpServer {
   #startPage: (() => Promise<RevealPage>) | undefined;
   #page: Promise<RevealPage> | undefined;
   #guard: boolean;
-  #session = randomUUID();
+  #session: string = randomUUID();
   #agent = 'unknown agent';
   #openUrl: ((url: string) => void) | undefined;
   /** Stand-ins this session was given by recall, facts_about or what_changed: the only ones show_to_owner reveals. */
   #given = new Set<string>();
 
-  constructor(store: StoreLike, opts: { embedder?: Embedder; now?: () => Date; revealPage?: () => Promise<RevealPage>; guard?: boolean; openUrl?: (url: string) => void } = {}) {
+  constructor(store: StoreLike, opts: { embedder?: Embedder; now?: () => Date; revealPage?: () => Promise<RevealPage>; guard?: boolean; openUrl?: (url: string) => void;
+    /** The agent this server was started for (`serve --agent`): its read limits then hold across server restarts. */
+    agentId?: string } = {}) {
     this.#store = store;
     this.#guard = opts.guard ?? true;
     this.#embedder = opts.embedder;
     this.#now = opts.now ?? (() => new Date());
     this.#startPage = opts.revealPage;
     this.#openUrl = opts.openUrl;
+    if (opts.agentId) this.#session = `agent:${opts.agentId}`;
   }
 
   /** Stop the local page, if it was started. */

@@ -419,7 +419,10 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const em = await embedderOrKeywords(env, c);
         // The local page that shows stand-ins' real values to the owner, started on the first show_to_owner call.
         // The server opens the page itself: the agent never gets the link (security review, 30 Nov 2026).
-        const srv = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), revealPage: () => startRevealPage(t => store.reveal(t)), openUrl: env.openUrl ?? openInBrowser });
+        const ai = rest.indexOf('--agent'), agentId = ai >= 0 ? rest[ai + 1] ?? '' : undefined;
+        if (agentId !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(agentId)) throw new Error('usage: serve [--agent <name: lowercase letters, digits, dashes>]');
+        const srv = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), revealPage: () => startRevealPage(t => store.reveal(t)), openUrl: env.openUrl ?? openInBrowser,
+          ...(agentId ? { agentId } : {}) });
         try { await serveStdio(srv); return 0; } finally { await srv.close(); store.close(); em.stop(); }
       }
       case 'backup-to': {

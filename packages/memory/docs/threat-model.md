@@ -58,7 +58,7 @@ command its file named; look-alike characters hiding an address to an AI. Still 
 - After a recovery or a new backup key, the store key stays the same, so an old recovery code still opens new backups.
 - The passphrase advice for
   machines without a keychain puts it in agent config files.
-- Per-agent scopes and limits that survive a restart.
+- Per-agent scopes (which records each agent may read) are not there yet: every connected agent reads every record.
 
 Also fixed the same evening: the first-run page refusing posts from sandboxed frames on other sites and removing its
 saved link when it closes; the OpenClaw importer accepting only plain archive names and at most 64 MB unpacked; the
