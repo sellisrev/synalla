@@ -11,6 +11,7 @@ generator in [../generate.py](../generate.py) and [../generate_questions.py](../
 - `questions_dropped.json`: questions about them that the second-model check rejected, each with its reason.
 - `results/`: every system's answer to each question (`answers_A|D|H|O.jsonl`), the blind grader labels
   (`grading_key.json`) and both graders' grades (`grades_claude.json`, `grades_local_fast.json`).
+  `node benchmark/agent-sessions/score.mjs` recomputes the published scores from them (Node only, no model).
 
 **Held out:** two of the eight people (P3, P5, picked from the generator seed by sha256(seed + "heldout" + id)) are
 kept private, with their 38 questions, so later claims can be checked on data nobody could tune to. A fresh set from
