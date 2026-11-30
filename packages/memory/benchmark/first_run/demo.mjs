@@ -9,6 +9,7 @@ import { main, defaultEnv } from '../../src/cli.ts';
 
 const [home, projects, owner, ...rest] = process.argv.slice(2);
 const env = { ...defaultEnv(), home, claudeProjects: projects, hermesDb: home + '/no-hermes.db', openclawDir: home + '/no-openclaw', userHome: home,
+  codexHome: undefined, opencodeDb: undefined, piDir: undefined, // never the owner's real sessions
   connectEnv: { home, appData: home, has: () => false, run: () => ({ status: 1, out: '' }) }, openUrl: () => {} };
 const run = async args => { const c = await main(args, env); if (c !== 0) throw new Error(`${args[0]} failed`); };
 await run(['init', '--no-embed']);
