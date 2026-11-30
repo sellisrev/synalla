@@ -59,6 +59,17 @@ system and favours Synalla; anyone rerunning the published part should expect th
   v2 no longer hurts but does not yet help there. Agent sessions are still not fact-extracted by default.
 - Hermes answers fastest (24 minutes for 143 questions against about 2 hours for Synalla on a shared GPU).
 
+## Reproduced on a clean machine (30 Nov 2026)
+
+A fresh Windows Sandbox with nothing installed (`tools/sandbox/repro.ps1`) fetched Node.js (checked against
+nodejs.org's SHASUMS256.txt) and this repository from GitHub, then ran `npm ci`, the 193 tests (all pass),
+`score.mjs` (the published table above, to the decimal, from the published grades), and `retrieval.mjs`, which
+rebuilds Synalla's retrieval from the published sessions with the built-in embedder on the CPU and asks every published
+question: 99.3% of the records arm A was given in the published run come back, 94 of 105 questions get the identical
+set, and a session the question was written from is found for 85.7% of questions, as in the published run. Answering
+and grading need models and were not rerun. The first attempt found a real install bug (npm compiled the SQLite
+module although it ships ready-made binaries, which needs Python and a compiler); fixed before the passing run.
+
 ## Limits
 
 - The questions were written by a local model from the timelines and checked by another model, not by a person
