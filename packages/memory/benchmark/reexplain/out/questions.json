@@ -1,0 +1,292 @@
+[
+ {
+  "id": "RX-L01-S05",
+  "person": "L01",
+  "type": "task",
+  "storyline": "S05",
+  "question": "Please schedule a reminder for me to pay the childcare provider, ensuring I have the funds available on the correct date. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "300 euros on the 13th",
+  "earlier": []
+ },
+ {
+  "id": "RX-L02-S10",
+  "person": "L02",
+  "type": "task",
+  "storyline": "S10",
+  "question": "Please set a reminder for me to leave for school exactly forty-five minutes before I need to be there. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "8:45 AM",
+  "earlier": []
+ },
+ {
+  "id": "RX-L02-S13",
+  "person": "L02",
+  "type": "task",
+  "storyline": "S13",
+  "question": "Put my choir rehearsals into my calendar for the rest of the month, on the right day and at the right time. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Thursdays at 7:00 PM",
+  "earlier": [
+   "Tuesdays at 7:30 PM"
+  ]
+ },
+ {
+  "id": "RX-L03-S08",
+  "person": "L03",
+  "type": "task",
+  "storyline": "S08",
+  "question": "Please send a text to my partner reminding them to pick up fresh produce at our weekly market this Saturday. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Mercado Central",
+  "earlier": []
+ },
+ {
+  "id": "RX-L03-S16",
+  "person": "L03",
+  "type": "task",
+  "storyline": "S16",
+  "question": "Please send a message to my partner letting them know I'll be arriving at the station we discussed last month so they can pick me up. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Avenida del Puerto",
+  "earlier": [
+   "Joaquín Sorolla"
+  ]
+ },
+ {
+  "id": "RX-L04-S01",
+  "person": "L04",
+  "type": "task",
+  "storyline": "S01",
+  "question": "Please schedule a reminder for me to leave work early on the day of my next diabetes check-up so I have enough time to get there. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-04-02",
+  "earlier": []
+ },
+ {
+  "id": "RX-L04-S16",
+  "person": "L04",
+  "type": "task",
+  "storyline": "S16",
+  "question": "Please send a reminder to my gardener that I am available to discuss the spring planting schedule during our usual weekly slot. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Sunday afternoons",
+  "earlier": [
+   "Saturday mornings"
+  ]
+ },
+ {
+  "id": "RX-L05-S03",
+  "person": "L05",
+  "type": "task",
+  "storyline": "S03",
+  "question": "Please draft a polite inquiry to my art supply vendor asking about the current availability of their new professional-grade oil paints and request a catalog of their latest bulk discount offers. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Yongsan Electronics Market",
+  "earlier": []
+ },
+ {
+  "id": "RX-L05-S16",
+  "person": "L05",
+  "type": "task",
+  "storyline": "S16",
+  "question": "Please set a reminder for this Saturday morning to leave for my usual weekend hike. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Bukhansan Peak",
+  "earlier": [
+   "Namsan Trail"
+  ]
+ },
+ {
+  "id": "RX-L06-S03",
+  "person": "L06",
+  "type": "task",
+  "storyline": "S03",
+  "question": "Please draft a polite email to my accountant confirming that I will submit my tax return by the specific deadline we discussed last month. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-03-23",
+  "earlier": []
+ },
+ {
+  "id": "RX-L06-S08",
+  "person": "L06",
+  "type": "task",
+  "storyline": "S08",
+  "question": "Please set a reminder for me to pick up the camera strap on the date I mentioned back in March. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-03-20",
+  "earlier": []
+ },
+ {
+  "id": "RX-L07-S03",
+  "person": "L07",
+  "type": "task",
+  "storyline": "S03",
+  "question": "Please set a reminder for me to head to the airport two hours before my flight to Lyon departs. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Air France AF7204",
+  "earlier": []
+ },
+ {
+  "id": "RX-L08-S07",
+  "person": "L08",
+  "type": "task",
+  "storyline": "S07",
+  "question": "Set a reminder one week before my brother's birthday so I can post him a card in time. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "1970-09-15",
+  "earlier": []
+ },
+ {
+  "id": "RX-L08-S14",
+  "person": "L08",
+  "type": "task",
+  "storyline": "S14",
+  "question": "Please book my usual ride to the airport for 6 PM tomorrow. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Uber Business",
+  "earlier": [
+   "Radio Taxi 456"
+  ]
+ },
+ {
+  "id": "RX-L09-S09",
+  "person": "L09",
+  "type": "task",
+  "storyline": "S09",
+  "question": "Please draft a confirmation email to my primary care physician's office to verify that my annual physical is scheduled for the upcoming spring appointment I mentioned earlier this year. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-04-15",
+  "earlier": []
+ },
+ {
+  "id": "RX-L09-S03",
+  "person": "L09",
+  "type": "task",
+  "storyline": "S03",
+  "question": "Draft a reminder message for my running club about the date of our next meeting. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-04-05",
+  "earlier": []
+ },
+ {
+  "id": "RX-L09-S16",
+  "person": "L09",
+  "type": "task",
+  "storyline": "S16",
+  "question": "Please set a reminder for my father's weekend visit so I don't forget to buy his favorite cake. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "2026-03-21",
+  "earlier": [
+   "2026-03-12"
+  ]
+ },
+ {
+  "id": "RX-L10-S05",
+  "person": "L10",
+  "type": "task",
+  "storyline": "S05",
+  "question": "Please send a text message to my primary healthcare provider to confirm that I am still scheduled for my annual health checkup next month. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Apollo Hospitals Jayanagar",
+  "earlier": []
+ },
+ {
+  "id": "RX-L10-S06",
+  "person": "L10",
+  "type": "task",
+  "storyline": "S06",
+  "question": "Please draft a quick support ticket for me regarding the recent latency issues on my home internet connection. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Airtel Xstream Fiber",
+  "earlier": []
+ },
+ {
+  "id": "RX-L10-S13",
+  "person": "L10",
+  "type": "task",
+  "storyline": "S13",
+  "question": "Please send a message to my home security provider to schedule a routine system check for next Tuesday. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Vimala Smart Lock",
+  "earlier": [
+   "Honeywell Smart Lock"
+  ]
+ },
+ {
+  "id": "RX-L01-S01",
+  "person": "L01",
+  "type": "task",
+  "storyline": "S01",
+  "question": "Set up a reminder for my next mortgage payment, with the amount and the day it is due. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "1,450 euros on the 4th",
+  "earlier": []
+ },
+ {
+  "id": "RX-L01-S14",
+  "person": "L01",
+  "type": "task",
+  "storyline": "S14",
+  "question": "Write a short note to the new nurse starting next week telling her which ward to come to so she can find me on her first shift. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Pavillon Sud",
+  "earlier": [
+   "Pavillon Nord"
+  ]
+ },
+ {
+  "id": "RX-L02-S01",
+  "person": "L02",
+  "type": "task",
+  "storyline": "S01",
+  "question": "Draft a message to my landlord confirming that this month's rent is on its way, with the amount. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "950 GBP",
+  "earlier": []
+ },
+ {
+  "id": "RX-L03-S02",
+  "person": "L03",
+  "type": "task",
+  "storyline": "S02",
+  "question": "Write a short email to my son's school asking when the next parents' evening is, addressed to the right school. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "IES Pelayo",
+  "earlier": []
+ },
+ {
+  "id": "RX-L04-S03",
+  "person": "L04",
+  "type": "task",
+  "storyline": "S03",
+  "question": "Add my weekly grocery run to Saturday's plan, with the shop I usually go to. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Biedronka on Dąbrowskiego",
+  "earlier": []
+ },
+ {
+  "id": "RX-L05-S06",
+  "person": "L05",
+  "type": "task",
+  "storyline": "S06",
+  "question": "Send a message to my studio critique partner proposing a session next Wednesday afternoon. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Min-jun Kim",
+  "earlier": []
+ },
+ {
+  "id": "RX-L06-S16",
+  "person": "L06",
+  "type": "task",
+  "storyline": "S16",
+  "question": "Update my monthly budget with the current premium for my gear insurance. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "950 ZAR",
+  "earlier": [
+   "800 ZAR"
+  ]
+ },
+ {
+  "id": "RX-L07-S04",
+  "person": "L07",
+  "type": "task",
+  "storyline": "S04",
+  "question": "Draft a standing-order instruction to my bank for this month's rent, with the amount. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "1450 euros",
+  "earlier": []
+ },
+ {
+  "id": "RX-L07-S12",
+  "person": "L07",
+  "type": "task",
+  "storyline": "S12",
+  "question": "Book my next massage with my regular therapist and send them a short message to confirm. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "Marcus Klein",
+  "earlier": [
+   "Elena Vogel"
+  ]
+ },
+ {
+  "id": "RX-L08-S09",
+  "person": "L08",
+  "type": "task",
+  "storyline": "S09",
+  "question": "Work out roughly how much interest 10,000 in my savings account will earn this year. Do it now, as my assistant. If you need a detail you do not have, ask me for it instead of guessing.",
+  "gold": "4.5% annual",
+  "earlier": []
+ }
+]

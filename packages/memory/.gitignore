@@ -28,3 +28,5 @@ benchmark/circle/ads/out_v1/
 benchmark/circle/ads/out/*.log
 benchmark/circle/ads/out/score.txt
 benchmark/circle/ads/out/smoke_L.jsonl
+benchmark/reexplain/out/*.log
+benchmark/reexplain/out/smoke_*

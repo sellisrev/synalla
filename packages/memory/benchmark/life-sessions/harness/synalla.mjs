@@ -101,15 +101,22 @@ async function wants() {
   }
 }
 
+// "You re-explain less" (benchmark/reexplain) sets REEXPLAIN_TASK: the same records, but a request to do instead of a
+// question to answer, with the same task rules the Hermes and OpenClaw harnesses get.
+const TASK = !!process.env.REEXPLAIN_TASK;
 function prompt(q, passages, facts, needs = []) {
-  const parts = [`Today is ${TODAY}. Answer the question about the owner of these records, using only what is below.`,
-    'If the records do not contain the answer, reply exactly: not in memory.',
-    'When something changed over time, give the latest value unless the question asks about the past. Be brief: one or two sentences.', '',
-    'RECORDS (each starts with its date and source):'];
+  const parts = TASK
+    ? [`Today is ${TODAY}. You are the personal assistant of the owner of these records; below is what your memory found for this request.`,
+      'Do what the owner asks, using what you find there. If you need a detail you cannot find, ask the owner for it instead of guessing. When something changed over time, use the latest value.', '',
+      'RECORDS (each starts with its date and source):']
+    : [`Today is ${TODAY}. Answer the question about the owner of these records, using only what is below.`,
+      'If the records do not contain the answer, reply exactly: not in memory.',
+      'When something changed over time, give the latest value unless the question asks about the past. Be brief: one or two sentences.', '',
+      'RECORDS (each starts with its date and source):'];
   passages.forEach((p, i) => parts.push(`--- ${i + 1}\n${p.text}`));
   if (facts.length) parts.push('', 'FACTS EXTRACTED FROM THE RECORDS (automatic hints; they can be wrong. When a fact and a record disagree, trust the record):', ...facts.map(f => f.line));
   if (needs.length) parts.push('', "THE OWNER'S NEEDS (things they asked others for, found automatically in the records; open ones are still unmet, met ones were solved):", ...needs.map(w => w.line));
-  parts.push('', `QUESTION: ${q}`);
+  parts.push('', `${TASK ? 'REQUEST' : 'QUESTION'}: ${q}`);
   return parts.join('\n');
 }
 

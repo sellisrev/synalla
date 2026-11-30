@@ -46,6 +46,10 @@ Answer the owner's question using only what you find in those sessions.
 If the sessions do not contain the answer, reply exactly: not in memory.
 When something changed over time, give the latest value unless the question asks about the past.
 Be brief: one or two sentences."""
+# "You re-explain less" (benchmark/reexplain): the same prompt asks for a task instead of an answer.
+if os.environ.get('REEXPLAIN_TASK'):
+    SYSTEM = SYSTEM.split('Answer the owner')[0] + 'Do what the owner asks, using what you find there. If you need a detail you cannot find, ask the owner for it instead of guessing. When something changed over time, use the latest value.'
+
 
 
 def epoch(ts):
