@@ -118,3 +118,24 @@ test('mail: a "Sent" label skips the injection check only in a Gmail Takeout fil
   assert.equal(mailItem(bin, 'From 1785412345678901234@xxx Thu Nov 13 10:00:00 +0000 2026', new Set()).sent, true);
   assert.equal(mailItem(bin, 'From a@example.org Thu Nov 13 10:00:00 2026', new Set()).sent, undefined);
 });
+
+test('restore reads the recovery code from stdin (not the command line), then a place\'s secret', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'synalla-sec-restore-'));
+  try {
+    const keys = new Map(), out = [];
+    const mk = (home, stdin = '') => ({ home, keychain: { kind: 'test keychain', get: n => keys.get(home + n) ?? null, set: (n, v) => keys.set(home + n, new Uint8Array(v)), delete: n => keys.delete(home + n) },
+      out: s => out.push(s), err: s => out.push(s), readStdin: async () => stdin, now: () => new Date('2026-11-30T10:00:00Z'), openclawDir: join(root, 'none') });
+    const a = mk(join(root, 'a'));
+    assert.equal(await main(['init', '--no-embed'], a), 0);
+    const code = out.join('').match(/RECOVERY CODE[^\n]*\n\n\s+(\S+)/)[1];
+    const cloud = join(root, 'cloud');
+    assert.equal(await main(['backup-to', 'folder', cloud], a), 0);
+    assert.equal(await main(['backup'], a), 0);
+    out.length = 0;
+    assert.equal(await main(['restore', join(root, 'b'), '--from', 'folder', cloud], mk(join(root, 'b'), `${code}\n`)), 0, out.join(''));
+    assert.doesNotMatch(out.join(''), /shell history/);
+    out.length = 0;
+    assert.equal(await main(['restore', join(root, 'c'), '--code', code, '--from', 'folder', cloud], mk(join(root, 'c'))), 0, out.join(''));
+    assert.match(out.join(''), /stays in your shell history/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

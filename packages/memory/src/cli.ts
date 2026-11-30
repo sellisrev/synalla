@@ -15,7 +15,7 @@
 //   backup-to folder <path> | webdav <url> <user> | s3 <endpoint> <bucket> <region> <access key id>
 //                            choose where backups go (WebDAV app password or S3 secret key read from stdin)
 //   backup                   take a snapshot now
-//   restore <dir> --code <recovery code> --from <place> [--before <date>]   (a place's secret is read from stdin)
+//   restore <dir> --from <place> [--before <date>]   (the recovery code on stdin, then a place's secret)
 //   export --plain <dir>     write the readable copy to a folder
 //   koofr-login-done         record that you logged in to Koofr (its inactivity rule)
 //   status                   counts, last backup, reminders
@@ -448,11 +448,23 @@ export async function main(argv: string[], env: Env): Promise<number> {
       case 'restore': {
         const dir = rest[0];
         const ci = rest.indexOf('--code'), fi = rest.indexOf('--from'), bi = rest.indexOf('--before');
-        if (!dir || ci < 0 || fi < 0) throw new Error('usage: restore <dir> --code <recovery code> --from <place> [--before <date>]');
-        const b = fromRecoveryCode(rest[ci + 1] ?? '');
+        if (!dir || fi < 0) throw new Error('usage: restore <dir> --from <place> [--before <date>]   (the recovery code, then a place\'s secret, on stdin)');
+        // The recovery code comes on stdin (first line; a place's secret, if it needs one, on the next): on the command
+        // line it would stay in shell history and the process list (security review, 30 Nov 2026). --code still works.
+        let code: string, e2 = env;
+        if (ci >= 0) {
+          code = rest[ci + 1] ?? '';
+          env.err('Note: a recovery code on the command line stays in your shell history. Next time, type it when asked or pipe it in.\n');
+        } else {
+          const lines = (await env.readStdin()).split(/\r?\n/), k = lines.findIndex(l => l.trim());
+          code = (lines[k] ?? '').trim();
+          const restIn = lines.slice(k + 1).join('\n');
+          e2 = { ...env, readStdin: async () => restIn };
+        }
+        const b = fromRecoveryCode(code);
         const id = randomBytes(4).toString('hex');
         const place = parsePlace(rest.slice(fi + 1, fi + 6).filter(x => !x.startsWith('--')));
-        const t = await target(env, { id }, place, { askSecret: true });
+        const t = await target(e2, { id }, place, { askSecret: true });
         const before = bi >= 0 ? new Date(rest[bi + 1] ?? '') : undefined;
         if (before && Number.isNaN(before.getTime())) throw new Error('--before needs a date such as 2026-11-20');
         mkdirSync(dir, { recursive: true });
