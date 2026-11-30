@@ -9,7 +9,7 @@
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { looseEnd } from './profile.ts';
+import { looseEnd, workDetail } from './profile.ts';
 
 export interface ProfileView {
   owner(): string;
@@ -38,10 +38,14 @@ function render(v: ProfileView, base: string): string {
 <details><summary>${esc(l.date.slice(0, 10))}, from ${esc(SOURCES[l.source] ?? l.source)}</summary><blockquote>${esc(l.quote)}</blockquote></details>
 <div class="acts">${loose ? `<form method="post" action="${base}/done/${l.lid}"><button>Done</button></form>` : ''}<form method="post" action="${base}/forget/${l.lid}"><button>Forget this</button></form>
 <form method="post" action="${base}/correct/${l.lid}" class="fix"><input name="text" aria-label="Correct it" placeholder="Correct it: write what is true" maxlength="500"><button>Save</button></form></div></li>`;
+  // Loose ends first, then the owner's life, then work: newest first within each (the store's order).
   const open = lines.filter(l => l.status === 'shown' && looseEnd(l.text));
   const rest = lines.filter(l => !open.includes(l));
-  const loose = open.length ? `<h2>Loose ends</h2><p class="note">Things you said you would do or still need. Mark them done when they are.</p><ul>${open.map(l => card(l, true)).join('\n')}</ul><h2>The rest</h2>` : '';
-  const items = loose + (rest.length ? `<ul>${rest.map(l => card(l, false)).join('\n')}</ul>` : '');
+  const life = rest.filter(l => !workDetail(l.text)), work = rest.filter(l => workDetail(l.text));
+  const section = (title: string, note: string, ls: typeof lines, loose: boolean) => ls.length
+    ? `<h2>${title}</h2>${note ? `<p class="note">${note}</p>` : ''}<ul>${ls.map(l => card(l, loose)).join('\n')}</ul>` : '';
+  const items = section('Loose ends', 'Things you said you would do or still need. Mark them done when they are.', open, true)
+    + section('Your life', '', life, false) + section('Your work', '', work, false);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">${p.reading ? '<meta http-equiv="refresh" content="30">' : ''}<title>What your memory knows about you</title><style>
 :root{--bg:#f7f8f6;--fg:#1b1f1d;--muted:#5f6763;--line:#dde2de;--card:#fff;--accent:#1f6f5c}

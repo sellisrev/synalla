@@ -51,6 +51,15 @@ export function looseEnd(text: string): boolean {
     && !/\b(?:completed|finished|done|bought|purchased|booked|paid|sent|decided|chose)\b/i.test(text);
 }
 
+/**
+ * A work line (meetings, team, code, systems, deadlines at work) as opposed to the owner's own life (people, plans,
+ * purchases, places, health, hobbies). The first-run page shows life first: it is what an assistant usually forgets
+ * and what makes the page feel personal. Words only, no model; on the P1 demo it split all 35 lines as a reader would.
+ */
+export function workDetail(text: string): boolean {
+  return /\b(?:deploy(?:ment|ed|ing)?|api|service|database|compliance|pci-dss|incident|playbook|runtime|librar(?:y|ies)|unit tests?|tests?|migrat(?:e|ion|ing)|endpoints?|cluster|redis|sprint|backlog|integration|stand-?up|sync|engineering|architecture|ledger|transactions?|timestamps?|backoff|goroutines?|code|coding|bug|fix|errors?|staging|production|release|repo|server|queries|schema|throughput|latency|on-?call|ticket|team|offsite|meeting|client|customer|workshop|review|node)\b/i.test(text);
+}
+
 /** Lines whose quote is in the record (spacing, case and curly quotes aside), at most 8, no duplicates. */
 export function keepLines(raw: string, record: string): { text: string; quote: string }[] {
   let parsed: unknown;
