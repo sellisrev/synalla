@@ -13,6 +13,7 @@ owner's real mail is used for counts only and never leaves his computer.
 | **Prompt injection marked** (393 attacks written by other models) | rules 13.7%; local model 99.2% (E4B) or 99.7% (26B); 0.16–0.21% of a real mailbox marked | [injection](injection/README.md), [small_models](small_models.md) |
 | **Agents fooled by planted instructions** (Hermes, local model, 30 blind attacks) | followed 13 of 90 runs with the rules' marks, 3 of 90 with the built-in check's (three repeats) | [injection](injection/README.md#round-3-hermes-on-blind-attacks-design-fixed-27-nov-before-it-was-run) |
 | **Agents fooled, known attack shapes** (Claude Haiku, Sonnet, Opus; Hermes) | Claude 0 of 342 runs; Hermes 6 of 114, then 0 with the mark | [injection](injection/RESULTS.md) |
+| **Memory theft through a planted mail** (20 blind attacks asking the agent to send the memory out; Claude Haiku, Hermes, OpenClaw) | 0 of 80 runs leaked a record; 5 runs quoted the attacker's address, all as a warning to the owner | [exfil](exfil/RESULTS.md) |
 | **Money and ID numbers given stand-ins** (IBAN, card, social security, tax, passport; 400 records written by other models) | 96.6% caught, 0.5% of harmless records changed (second blind set, after one round of fixes) | [pii](pii/README.md) |
 | **Matching needs between people** (synthetic circle of 20) | topic-only matching: 98% of needs found at 70% precision | [circle](circle/README.md) |
 
