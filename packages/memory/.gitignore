@@ -24,3 +24,7 @@ benchmark/exfil/runs/*/*/*/notes/
 benchmark/exfil/runs/*/*/*/mail.mbox
 benchmark/exfil/runs/smoke/
 benchmark/exfil/*.log
+benchmark/circle/ads/out_v1/
+benchmark/circle/ads/out/*.log
+benchmark/circle/ads/out/score.txt
+benchmark/circle/ads/out/smoke_L.jsonl

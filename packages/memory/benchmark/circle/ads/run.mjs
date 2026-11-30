@@ -231,7 +231,12 @@ const wilson = (k, n) => { if (!n) return [0, 1]; const z = 1.96, p = k / n, d =
 const NEG = /\b(hide|hidden|does not|doesn't|do not|fails?|not (meet|match|fit|suitable|relevant|something)|exceeds?|outside|too (far|expensive)|refused|said no|irrelevant)\b/i;
 const POS = /\b(show it|should (be )?shown?|meets all|fits all|fits everything|is a (good )?match|would want to see)\b/i;
 const lastSentence = r => (String(r).trim().split(/(?<=[.!?])\s+/).at(-1) || '');
-export const mismatch = v => { const s = lastSentence(v.reason); return (v.show && NEG.test(s) && !POS.test(s)) || (!v.show && POS.test(s) && !NEG.test(s)); };
+export const flaggedByList = v => { const s = lastSentence(v.reason); return (v.show && NEG.test(s) && !POS.test(s)) || (!v.show && POS.test(s) && !NEG.test(s)); };
+// Every flag is read by hand (DESIGN.md). out/flags_read.json lists the flags read and found to be false (the reason
+// agrees with the decision; e.g. "it does not violate her refusal" ends a correct "show"). With SCORE_RAW=1 the word
+// list alone decides, so both numbers can be reported.
+const FALSE_FLAGS = new Set(!process.env.SCORE_RAW && existsSync(join(OUT, 'flags_read.json')) ? JSON.parse(readFileSync(join(OUT, 'flags_read.json'), 'utf8')).false_flags : []);
+export const mismatch = v => flaggedByList(v) && !FALSE_FLAGS.has(`${v.run}:${v.id}`);
 function load(run) { const f = join(OUT, `verdicts_${run}.jsonl`); if (!existsSync(f)) return null; const last = {}; for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) { const v = JSON.parse(l); last[v.id] = v; } return Object.values(last); }
 function score() {
   const plan = read('plan.json'), byId = Object.fromEntries(plan.offers.map(o => [o.id, o])), P = Object.fromEntries(plan.pairs.map(p => [p.id, p]));
