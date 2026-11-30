@@ -15,7 +15,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
-import { guardFetch, isLoopback, MODEL_HOSTS } from './egress.ts';
+import { guardFetch, isLoopback, MODEL_HOSTS, SIDECAR_KEY } from './egress.ts';
 
 export const LLAMA_CPP_BUILD = 'b12110';
 
@@ -195,8 +195,10 @@ export async function startChatServer(server: string, model: string, opts: { gpu
 
 async function startServer(server: string, base: string[], opts: { timeoutMs?: number; fetch?: typeof fetch }): Promise<Sidecar> {
   const port = await freePort();
-  const args = [...base, '--host', '127.0.0.1', '--port', String(port)];
-  const child = spawn(server, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  // A key (in the environment, not the command line), no web UI and no slots endpoint: other programs on the computer
+  // and web pages must not read what the server is working on (security review, 30 Nov 2026). /health needs no key.
+  const args = [...base, '--host', '127.0.0.1', '--port', String(port), '--no-webui', '--no-slots'];
+  const child = spawn(server, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: { ...process.env, LLAMA_API_KEY: SIDECAR_KEY } });
   let errTail = '';
   child.stderr?.on('data', (d: Buffer) => { errTail = (errTail + d.toString('utf8')).slice(-4000); });
   const stop = () => { if (child.exitCode === null && child.signalCode === null) child.kill(); };

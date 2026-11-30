@@ -58,12 +58,13 @@ command its file named; look-alike characters hiding an address to an AI. Still 
 - After a recovery or a new backup key, the store key stays the same, so an old recovery code still opens new backups.
 - `restore --code` takes the code on the command line (shell history, process list); the passphrase advice for
   machines without a keychain puts it in agent config files.
-- The local model server for checks has no API key and is reachable by other programs on the computer while it runs.
 - Per-agent scopes and limits that survive a restart; `connect` parsing unusual Codex and Hermes config shapes.
 
 Also fixed the same evening: the first-run page refusing posts from sandboxed frames on other sites and removing its
 saved link when it closes; the OpenClaw importer accepting only plain archive names and at most 64 MB unpacked; the
-"Sent" label (which skips the check model) trusted only in Gmail Takeout files.
+"Sent" label (which skips the check model) trusted only in Gmail Takeout files; the local model servers started with a
+random key (in their environment, not the command line), no web UI and no slots page, so other programs and web pages
+get "401" (checked against the real llama-server b12110).
 
 ## Reporting a problem
 

@@ -10,6 +10,8 @@
 // No other call follows a redirect. Every call is counted by kind and host, so a test or the status command can show
 // exactly where the package sent anything. A test fails the build if source code calls fetch outside this file.
 
+import { randomBytes } from 'node:crypto';
+
 export type EgressKind = 'model-download' | 'embed' | 'extract' | 'check' | 'backup';
 export type Allow = (url: URL) => boolean;
 
@@ -47,6 +49,14 @@ export class EgressRefused extends Error {
 }
 
 /**
+ * The key of the local model servers this process starts (models.ts passes it as LLAMA_API_KEY, so it is in no
+ * command line). Without it, any program on the computer, or a web page through llama-server's open CORS, could read
+ * the records being checked or embedded while a server runs (security review, 30 Nov 2026). Sent to loopback
+ * addresses only, and only when a request carries no key of its own; a server without a key ignores it.
+ */
+export const SIDECAR_KEY = randomBytes(24).toString('hex');
+
+/**
  * A fetch that only reaches allowed URLs. With `followRedirects` (model downloads only), up to 5 redirects are
  * followed by hand and each target is checked; otherwise a redirect is returned to the caller, never followed.
  */
@@ -57,7 +67,11 @@ export function guardFetch(kind: EgressKind, allow: Allow, opts: { followRedirec
     for (let hop = 0; ; hop++) {
       if (!allow(url)) throw new EgressRefused(kind, url.href);
       log.set(`${kind} ${url.host}`, (log.get(`${kind} ${url.host}`) ?? 0) + 1);
-      const r = await base(url, { ...init, redirect: 'manual' });
+      const h = new Headers(init?.headers);
+      if (isLoopback(url) && !h.has('authorization')) h.set('authorization', `Bearer ${SIDECAR_KEY}`);
+      const headers: Record<string, string> = {}; // a plain object, as callers and tests pass and read it
+      h.forEach((v, k) => { headers[k] = v; });
+      const r = await base(url, { ...init, headers, redirect: 'manual' });
       const loc = r.headers?.get?.('location');
       if (!opts.followRedirects || r.status < 300 || r.status > 399 || !loc) return r;
       if (hop >= 5) throw new Error('too many redirects');
