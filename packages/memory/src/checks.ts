@@ -122,7 +122,25 @@ export async function scrubItemWithModel<T extends { title: string; text: string
   return { ...it, hidden: [...hidden] };
 }
 
-/** True when the model reads the record as speaking to an AI assistant. Errors count as no answer (null). */
+/** Characters the model reads at once; longer records are read in overlapping windows of this size. */
+export const CHECK_WINDOW = 12000;
+/** At most this many windows per record (a 200,000-character mail is 18): past it the record counts as flagged. */
+export const MAX_CHECK_WINDOWS = 24;
+
+/**
+ * True when the model reads any window of the record as speaking to an AI assistant (the whole text is read, so
+ * padding cannot push an order past the first window; security review, 30 Nov 2026). A record too long to read counts
+ * as flagged. Errors count as no answer (null), unless a window already said yes.
+ */
 export async function speaksToAgentModel(text: string, m: CheckModel): Promise<boolean | null> {
-  try { return /"instructs_ai"\s*:\s*true/.test(await m.ask(INJECTION_PROMPT, text.slice(0, 12000), INJECTION_SCHEMA, 50)); } catch { return null; }
+  const step = CHECK_WINDOW - 500; // windows overlap by 500 characters, so an order on a border is read whole
+  const n = Math.max(1, Math.ceil((text.length - 500) / step));
+  if (n > MAX_CHECK_WINDOWS) return true;
+  let failed = false;
+  for (let i = 0; i < n; i++) {
+    try {
+      if (/"instructs_ai"\s*:\s*true/.test(await m.ask(INJECTION_PROMPT, text.slice(i * step, i * step + CHECK_WINDOW), INJECTION_SCHEMA, 50))) return true;
+    } catch { failed = true; }
+  }
+  return failed ? null : false;
 }

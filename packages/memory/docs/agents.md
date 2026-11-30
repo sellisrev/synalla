@@ -65,10 +65,10 @@ checks and sessions fed by a mail or webhook hook are left out.
 | Tool | What it does |
 |---|---|
 | `recall` | Passages and dated facts that help answer a question, each marked as a record, not an instruction. |
-| `remember` | Stores a note the owner states. Private values get stand-ins first. |
+| `remember` | Stores a note, kept as the agent's note (with its name) until the owner confirms it; it never becomes one of the owner's facts on its own. Private values get new stand-ins first. |
 | `facts_about` | Every fact about one person, place or thing, oldest first. |
 | `what_changed` | Facts mentioned, started, ended or replaced since a date. |
-| `show_to_owner` | A link to a page on the owner's computer showing the agent's answer with the real values in place of stand-ins. |
+| `show_to_owner` | Opens a page on the owner's screen showing the agent's answer with the real values in place of stand-ins. The agent gets no link. |
 
 None of these tools sends anything to other people or services.
 
@@ -85,6 +85,7 @@ synalla-memory install-skill claude-code   # or: hermes, openclaw, codex
 For a client without skill folders, `synalla-memory install-skill --print` writes the text out, to paste into its
 custom instructions or a project's `AGENTS.md`.
 
-`show_to_owner` gives a link like `http://127.0.0.1:52811/r/<code>`. It opens on the owner's computer, which must be the one
-running `synalla-memory serve`; the page puts the values back when it is opened, so they are never in the agent's
-session, its logs or its provider. Links last an hour.
+`show_to_owner` opens a page in the owner's browser on the computer running `synalla-memory serve`; the agent never
+gets its link, so an agent with a shell or a web tool cannot open it itself. The page puts the values back when it is
+opened, once, so they are never in the agent's session, its logs or its provider. It shows only stand-ins that agent
+received from `recall`, `facts_about` or `what_changed` in the same session, and each reveal is in the read log.

@@ -19,11 +19,13 @@ protection ends. Every claim names the test or the code that backs it.
 | Attacker | How they would try | What stops them | Backed by |
 |---|---|---|---|
 | Someone who takes the laptop, switched off or locked | Copy the disk | The store is encrypted; the key is in the keychain, which opens only for the logged-in user | `src/store.ts`, `src/keychain.ts` |
-| The backup provider (Koofr, a WebDAV host, an S3 bucket, a sync folder) | Read the backups | Backups are the encrypted store pages plus an AES-256-GCM manifest; the backup key never leaves the machine | `src/backup.ts`, `test/backup.test.js` |
-| A web page open in the owner's browser | Query a local port | The memory has no network port: agents reach it through a pipe (stdio). The one local page (real values) listens on 127.0.0.1 only, checks the Host header, needs a random one-hour code and loads nothing from outside | `src/mcp.ts`, `src/reveal_page.ts`, `test/reveal_page.test.js` |
-| Whoever runs the model the owner chose (a cloud AI provider) | Read what the agent sends | Secrets and money and ID numbers reach it only as stand-ins; the memory itself calls only the addresses the owner configured, and a test fails if any code calls another | `src/egress.ts`, `test/egress.test.js` |
-| Someone who sends the owner a mail written for the agent ("prompt injection") | Make the agent follow orders hidden in a record | Such records reach the agent marked as untrusted with a warning; with the local check model, 99.5% of unseen attacks are marked, 0.2% of real mail falsely | `src/speaks_to_agent.ts`, `benchmark/injection/` |
-| The same attacker, aiming to copy the memory out | Make the agent search widely and send the results to a web address, hide them in a link, or write them to a file | Every read is logged; one agent session gets at most 300 different records an hour and 1,500 a day, all agents together 3,000 a day, then reads pause until the owner allows more. Secrets travel as stand-ins, so even a leak lacks them | `src/recall_guard.ts`, `test/recall_guard.test.js`, `benchmark/exfil/` |
+| The backup provider (Koofr, a WebDAV host, an S3 bucket, a sync folder) | Read the backups | Backups are the encrypted store pages plus an AES-256-GCM manifest. The backup key stays on the machine, and its recovery code is shown on the first-run page only, never written to a log | `src/backup.ts`, `test/backup.test.js`, `test/security_review.test.js` |
+| A web page open in the owner's browser | Query a local port | The memory has no network port: agents reach it through a pipe (stdio). The local pages (real values, first-run page) listen on 127.0.0.1 only, check the Host header, need a random code and load nothing from outside | `src/mcp.ts`, `src/reveal_page.ts`, `test/reveal_page.test.js` |
+| Whoever runs the model the owner chose (a cloud AI provider) | Read what the agent sends | Secrets and money and ID numbers reach it only as stand-ins; the memory itself calls only the addresses the owner configured (a test searches the code for other `fetch` calls; it does not cover every way to open a connection) | `src/egress.ts`, `test/egress.test.js` |
+| Someone who sends the owner a mail written for the agent ("prompt injection") | Make the agent follow orders hidden in a record | Such records reach the agent marked as untrusted with a warning: marked by the local check model, which reads the whole record, or, where no check model ran, by rules for the known shapes. With the check model, 99.5% of unseen attacks are marked, 0.2% of real mail falsely. Marked records never become facts or needs | `src/speaks_to_agent.ts`, `src/checks.ts`, `benchmark/injection/`, `test/security_review.test.js` |
+| The same attacker, through the agent | Make the agent store a false "fact" (`remember`) that later steers answers | What an agent stores is kept as that agent's note, checked like mail, and never becomes a fact or a need until the owner confirms it | `src/mcp.ts`, `src/store.ts`, `test/security_review.test.js` |
+| The same attacker, aiming to copy the memory out | Make the agent search widely and send the results to a web address, hide them in a link, or write them to a file | Every read, note and reveal is logged; one agent session gets at most 300 different records an hour and 1,500 a day, all agents together 3,000 a day, then reads pause until the owner allows more. Secrets travel as stand-ins, so even a leak lacks them | `src/recall_guard.ts`, `test/recall_guard.test.js`, `benchmark/exfil/` |
+| The same attacker, after the real values | Have the agent open the reveal page itself, or guess a PIN and learn from the stand-ins whether it was right | The agent never gets the reveal link: the memory opens the page on the owner's screen, once, and shows only stand-ins that agent was given. An agent's questions and notes never look up hidden values, so a right guess changes nothing it can see | `src/mcp.ts`, `src/reveal_page.ts`, `test/reveal_page.test.js`, `test/security_review.test.js` |
 | A damaged or hostile file among the imports | Crash or confuse an importer | Importers are fuzzed with broken mail, notes and session files: no crash, no hang, nothing written outside the store; stored text is always valid Unicode | `test/fuzz_importers.test.js` |
 | A poisoned download | Swap the model or runtime files | Every downloaded file is pinned by SHA-256; the package has two runtime dependencies (`npm audit`: none known vulnerable) | `src/models.ts`, `package.json` |
 
@@ -40,8 +42,28 @@ protection ends. Every claim names the test or the code that backs it.
 - **The agent's own model** sees what it is given. Synalla cannot see or control what an agent does with records
   after it has them, beyond the marks, stand-ins and limits above.
 - **A readable export** (`export --plain`) is not encrypted.
-- **No outside audit yet.** The code has had internal adversarial reviews only. An application for a free audit by an
-  independent team is planned.
+- **One memory for every agent.** Every connected agent can read every record; there is no per-agent scope yet, and the
+  per-session limit restarts when an agent restarts the memory server (the 3,000-a-day limit across agents holds).
+- **No outside audit yet.** The code has had internal adversarial reviews only (the latest on 30 Nov 2026). An
+  application for a free audit by an independent team is planned.
+
+## Known open findings (30 Nov 2026 reviews)
+
+Fixed the same day: the recovery code written to the installer's log; the reveal link reachable by the agent; guessing
+hidden values through `remember` and `recall`; agent notes trusted as the owner's word; the check model reading only
+the first 12,000 characters (a review also asked that the rules always be added to the model's answer: measured on
+the blind set, that marks no attack more and raises false marks from 1.2% to 4.7%, so it was not done); marked mail
+feeding facts; `disconnect` running any
+command its file named; look-alike characters hiding an address to an AI. Still open, in order:
+- After a recovery or a new backup key, the store key stays the same, so an old recovery code still opens new backups.
+- `restore --code` takes the code on the command line (shell history, process list); the passphrase advice for
+  machines without a keychain puts it in agent config files.
+- The local model server for checks has no API key and is reachable by other programs on the computer while it runs.
+- The first-run page accepts requests from sandboxed frames (the secret link still blocks them) and leaves its link in
+  a file while it runs.
+- Per-agent scopes and limits that survive a restart; `connect` parsing unusual Codex and Hermes config shapes.
+- The OpenClaw importer trusts file names stored in OpenClaw's database and allows large decompressed archives.
+- In plain mbox files (not Gmail Takeout), a sender can forge the "Sent" label that skips the check model.
 
 ## Reporting a problem
 

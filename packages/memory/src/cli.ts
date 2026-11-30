@@ -254,7 +254,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
   try {
     switch (cmd) {
       case 'init': {
-        mkdirSync(env.home, { recursive: true });
+        mkdirSync(env.home, { recursive: true, mode: 0o700 }); // owner only (the mode is ignored on Windows, where the profile folder is private)
         if (existsSync(join(env.home, 'config.json'))) throw new Error(`a memory already exists in ${env.home}`);
         const dimArg = rest.indexOf('--dim');
         const dim = dimArg >= 0 ? Number(rest[dimArg + 1]) : 1024;
@@ -268,10 +268,14 @@ export async function main(argv: string[], env: Env): Promise<number> {
           ...(rest.includes('--gpu') && rest[rest.indexOf('--gpu') + 1] === 'vulkan' ? { embedGpu: 'vulkan' as const } : {}) };
         MemoryStore.open(join(env.home, 'memory.db'), { key: storeKey, dim }).close();
         save(env, c);
+        // The installer's setup copies everything printed into setup.log: there the code is only pointed to, never
+        // written (it opens every backup; security review, 30 Nov 2026). The first-run page shows it until saved.
         env.out(`Memory created in ${env.home}. Its keys are in the ${env.keychain.kind}.\n\n`
-          + 'Your RECOVERY CODE (shown once; keep it in your password manager or on paper):\n\n'
-          + `    ${toRecoveryCode(b)}\n\n`
-          + 'With it and access to your backup place, your memory comes back on a new machine. Without it, it does not.\n');
+          + (rest.includes('--code-on-page')
+            ? 'Your RECOVERY CODE is shown on the first-run page ("What your memory knows about you") until you confirm you saved it.\n'
+            : 'Your RECOVERY CODE (shown once; keep it in your password manager or on paper):\n\n'
+              + `    ${toRecoveryCode(b)}\n\n`
+              + 'With it and access to your backup place, your memory comes back on a new machine. Without it, it does not.\n'));
         return 0;
       }
       case 'import': {
@@ -414,7 +418,8 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const c = load(env), store = openStore(env, c);
         const em = await embedderOrKeywords(env, c);
         // The local page that shows stand-ins' real values to the owner, started on the first show_to_owner call.
-        const srv = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), revealPage: () => startRevealPage(t => store.reveal(t)) });
+        // The server opens the page itself: the agent never gets the link (security review, 30 Nov 2026).
+        const srv = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), revealPage: () => startRevealPage(t => store.reveal(t)), openUrl: env.openUrl ?? openInBrowser });
         try { await serveStdio(srv); return 0; } finally { await srv.close(); store.close(); em.stop(); }
       }
       case 'backup-to': {
@@ -603,14 +608,14 @@ export async function main(argv: string[], env: Env): Promise<number> {
         // Everything the installer does after copying files, with no questions: create the memory if there is none,
         // switch it on in every agent found, and read the sessions those agents already have.
         // The installer runs this with no window, so everything also goes to setup.log in the memory's folder.
-        mkdirSync(env.home, { recursive: true });
+        mkdirSync(env.home, { recursive: true, mode: 0o700 });
         const logFile = join(env.home, 'setup.log');
-        writeFileSync(logFile, `setup ${env.now().toISOString()}\n`);
+        writeFileSync(logFile, `setup ${env.now().toISOString()}\n`, { mode: 0o600 });
         const tee = (w: (s: string) => void) => (s: string) => { w(s); try { appendFileSync(logFile, s); } catch { /* the log is a convenience */ } };
         const e2: Env = { ...env, out: tee(env.out), err: tee(env.err) };
         const steps: string[] = [];
         if (!existsSync(join(env.home, 'config.json'))) {
-          const code = await main(['init', ...rest.filter(a => a === '--no-embed')], e2);
+          const code = await main(['init', '--code-on-page', ...rest.filter(a => a === '--no-embed')], e2);
           if (code !== 0) return code;
           steps.push('memory created');
         }
@@ -630,6 +635,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         // The first-run page: what the memory knows about the owner, read on this computer by the built-in model,
         // newest records first, shown as it fills in. Stays up until nobody looked at it for 30 minutes after reading.
         const c = load(env), store = openStore(env, c);
+        redactSetupLog(env.home); // installs from before 30 Nov 2026 wrote the recovery code into setup.log
         const li = rest.indexOf('--limit'), limit = li >= 0 ? Number(rest[li + 1]) : 40;
         if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('usage: synalla-memory profile [--limit N] [--no-open]');
         if (!c.owner) { c.owner = detectOwner(); save(env, c); }
@@ -776,6 +782,20 @@ function detectOwner(): string {
   const n = g.status === 0 ? (g.stdout ?? '').trim() : '';
   if (n) return n.slice(0, 80);
   try { return userInfo().username.slice(0, 80); } catch { return 'the owner'; }
+}
+
+/**
+ * Remove a recovery code that an older `setup` copied into setup.log (the code opens every backup). The log keeps its
+ * other lines; the code line becomes a pointer to the first-run page.
+ */
+export function redactSetupLog(home: string): boolean {
+  const f = join(home, 'setup.log');
+  if (!existsSync(f)) return false;
+  const s = readFileSync(f, 'utf8');
+  const out = s.replace(/(RECOVERY CODE[^\n]*\n\n)\s{2,}\S[^\n]*\n/g, '$1    [removed from this log: see the first-run page]\n');
+  if (out === s) return false;
+  writeFileSync(f, out, { mode: 0o600 });
+  return true;
 }
 
 /** Open a link in the person's browser (best effort). */

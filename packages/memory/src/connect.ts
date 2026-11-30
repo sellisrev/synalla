@@ -8,7 +8,7 @@
 // in, leaving any later change of the owner's alone.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const SERVER_NAME = 'synalla-memory';
 
@@ -24,7 +24,7 @@ export interface ConnectEnv {
 export type AgentId = 'claude-code' | 'claude-desktop' | 'codex' | 'opencode' | 'hermes' | 'openclaw';
 export interface Outcome { agent: AgentId; name: string; status: 'connected' | 'already' | 'not found' | 'failed'; detail: string }
 /** What was done, so it can be undone: a command to run, or a text inserted into a file. */
-type Undo = { agent: AgentId; cmd: string; args: string[] } | { agent: AgentId; file: string; inserted: string; created: boolean } | { agent: AgentId; file: string; jsonKey: string };
+export type Undo = { agent: AgentId; cmd: string; args: string[] } | { agent: AgentId; file: string; inserted: string; created: boolean } | { agent: AgentId; file: string; jsonKey: string };
 
 const q = (s: string) => JSON.stringify(s);
 const tomlEntry = (s: Server) => `\n[mcp_servers.${SERVER_NAME}]\ncommand = ${q(s.command)}\nargs = [${s.args.map(q).join(', ')}]\n`;
@@ -210,12 +210,35 @@ export function connectAll(env: ConnectEnv, server: Server, dataDir: string): Ou
   return out;
 }
 
+/** The only commands an undo entry may run: each agent's own "remove" for this server. */
+const UNDO_COMMANDS: readonly string[] = [
+  JSON.stringify(['claude', ['mcp', 'remove', '--scope', 'user', SERVER_NAME]]),
+  JSON.stringify(['codex', ['mcp', 'remove', SERVER_NAME]]),
+  JSON.stringify(['openclaw', ['mcp', 'remove', SERVER_NAME]]),
+];
+/** Config files an undo entry may edit: the agents' own, under the home or app-data folder. */
+const UNDO_FILES = /(?:^|[\\/])(?:config\.toml|opencode\.jsonc?|config\.ya?ml|claude_desktop_config\.json)$/;
+
+/**
+ * Whether an entry of connected.json is one `connectAll` could have written. The file sits in the memory's folder, so
+ * anything that can write there must not get a command run or an arbitrary file rewritten by `disconnect` (security
+ * review, 30 Nov 2026).
+ */
+export function validUndo(u: Undo, env: ConnectEnv): boolean {
+  if ('cmd' in u) return UNDO_COMMANDS.includes(JSON.stringify([u.cmd, u.args]));
+  const f = resolve(u.file), inside = [env.home, env.appData].some(d => { const r = relative(resolve(d), f); return !!r && !r.startsWith('..') && !isAbsolute(r); });
+  return inside && UNDO_FILES.test(f) && ('jsonKey' in u ? u.jsonKey === SERVER_NAME : typeof u.inserted === 'string' && u.inserted.includes(SERVER_NAME));
+}
+
 /** Take out what `connectAll` put in, agent by agent; a file changed since keeps the owner's changes. */
 export function disconnectAll(env: ConnectEnv, dataDir: string): { agent: AgentId; ok: boolean; detail: string }[] {
   const undoFile = join(dataDir, 'connected.json');
   if (!existsSync(undoFile)) return [];
   const out: { agent: AgentId; ok: boolean; detail: string }[] = [];
+  const left: Undo[] = []; // entries that failed stay, so a second disconnect can try again
   for (const u of (JSON.parse(readFileSync(undoFile, 'utf8')) as Undo[]).reverse()) {
+    if (!validUndo(u, env)) { out.push({ agent: u.agent, ok: false, detail: 'skipped an entry connect could not have written' }); continue; }
+    const before = out.length;
     try {
       if ('cmd' in u) {
         const r = env.run(u.cmd, u.args);
@@ -232,7 +255,8 @@ export function disconnectAll(env: ConnectEnv, dataDir: string): { agent: AgentI
         out.push({ agent: u.agent, ok: true, detail: 'removed' });
       }
     } catch (e) { out.push({ agent: u.agent, ok: false, detail: e instanceof Error ? e.message : String(e) }); }
+    if (out.slice(before).some(o => !o.ok)) left.unshift(u);
   }
-  writeFileSync(undoFile, '[]');
+  writeFileSync(undoFile, JSON.stringify(left, null, 1));
   return out;
 }

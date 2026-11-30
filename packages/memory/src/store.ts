@@ -13,8 +13,9 @@
 // fails at open.
 
 import { createRequire } from 'node:module';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { scrub } from './scrub.ts';
+import { speaksToAgent } from './speaks_to_agent.ts';
 import { pseudonymize, reveal, standIn, STAND_IN, type Vault } from './pseudonyms.ts';
 import { ftsQuery, fuse, CANDIDATES, DEFAULT_TOP } from './fusion.ts';
 
@@ -44,6 +45,11 @@ export interface Item {
   text?: string;
   /** Further values to hide wherever they occur (the check model's second pass). */
   hidden?: readonly string[];
+  /**
+   * Hide values with new stand-ins that never look up existing ones (text an agent writes): otherwise an agent could
+   * write guesses and learn from the stand-in numbers which guess is a kept value (security review, 30 Nov 2026).
+   */
+  freshStandIns?: boolean;
 }
 export interface StoredItem { id: string; date: string; source: string; title: string; text: string }
 export interface Chunk { cid: number; item: string; n: number; date: string; source: string; text: string }
@@ -248,6 +254,8 @@ export class MemoryStore {
   #chunkVecs: VectorIndex;
   #factVecs: VectorIndex;
   #vault: Vault;
+  /** Like #vault, but every value gets a new stand-in and nothing is looked up (Item.freshStandIns). */
+  #freshVault: Vault;
   #kept: string[] | null = null;
   /** Keyed hash of a hidden value, so the same value finds its stand-in again and the table has no plain index. */
   #mac: (v: string) => string;
@@ -272,6 +280,17 @@ export class MemoryStore {
         const r = db.prepare('SELECT value FROM pseudonyms WHERE token = ?').get(t) as { value: string | null } | undefined;
         return r ? r.value : undefined;
       },
+    };
+    this.#freshVault = {
+      standInFor: (value, label, keep) => {
+        const n = ((db.prepare('SELECT max(n) AS n FROM pseudonyms WHERE label = ?').get(label) as { n: number | null }).n ?? 0) + 1;
+        const token = standIn(label, n);
+        // a mac that no lookup can match: this value must not lead to, or from, another stand-in
+        db.prepare('INSERT INTO pseudonyms(token, label, n, mac, value) VALUES (?, ?, ?, ?, ?)').run(token, label, n, `fresh:${randomBytes(16).toString('hex')}`, keep ? value : null);
+        this.#kept = null;
+        return token;
+      },
+      valueOf: t => this.#vault.valueOf(t),
     };
     this.#chunkVecs = new VectorIndex(db, 'chunks', 'cid', dim);
     this.#factVecs = new VectorIndex(db, 'facts', 'fid', dim);
@@ -403,10 +422,10 @@ export class MemoryStore {
   }
 
   /** Text as stored: secrets and money and ID numbers replaced by their stand-ins (see the header). */
-  #hide(text: string, extra: readonly string[] = []): string {
+  #hide(text: string, extra: readonly string[] = [], fresh = false): string {
     // broken UTF-16 (a lone surrogate from a damaged file) becomes U+FFFD, so stored text is always valid Unicode
     const ok = text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
-    return pseudonymize(ok, this.#vault, extra) as string;
+    return pseudonymize(ok, fresh ? this.#freshVault : this.#vault, extra) as string;
   }
 
   /** `text` with its stand-ins replaced by the kept values. For this machine only: never return it to an agent. */
@@ -438,9 +457,9 @@ export class MemoryStore {
     const run = this.#db.transaction(() => {
       this.#removeItem(item.id);
       this.#db.prepare('INSERT INTO items(id, date, source, title, text) VALUES (?, ?, ?, ?, ?)')
-        .run(item.id, date, source, this.#hide(item.title ?? '', item.hidden), this.#hide(item.text ?? '', item.hidden));
+        .run(item.id, date, source, this.#hide(item.title ?? '', item.hidden, item.freshStandIns), this.#hide(item.text ?? '', item.hidden, item.freshStandIns));
       const ins = this.#db.prepare('INSERT INTO chunks(item, n, date, source, text) VALUES (?, ?, ?, ?, ?)');
-      return item.chunks.map((text, n) => Number(ins.run(item.id, n, date, source, this.#hide(text, item.hidden)).lastInsertRowid));
+      return item.chunks.map((text, n) => Number(ins.run(item.id, n, date, source, this.#hide(text, item.hidden, item.freshStandIns)).lastInsertRowid));
     });
     return run();
   }
@@ -614,8 +633,30 @@ export class MemoryStore {
   /** Items not yet read for wants (oldest first); agent sessions only when asked, as for facts. */
   pendingWantScan(limit = 50, opts: { agentSessions?: boolean } = {}): StoredItem[] {
     const skip = opts.agentSessions ? [] : [...AGENT_SESSION_SOURCES];
-    return this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM want_scans)
-      AND source NOT IN (${skip.map(() => '?').join(',') || "''"}) ORDER BY date, id LIMIT ?`).all(...skip, limit) as StoredItem[];
+    return this.#trustedOnly('want_scans', () => this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM want_scans)
+      AND source NOT IN (${skip.map(() => '?').join(',') || "''"}) ORDER BY date, id LIMIT ?`).all(...skip, limit) as StoredItem[]);
+  }
+
+  /**
+   * Leave out of facts and wants what must not become the owner's own word (security review, 30 Nov 2026): notes an
+   * agent wrote (source `agent-note`, unconfirmed by the owner) and mail or notes that speak to an AI assistant (the
+   * check model said so, or, where it was not asked, the rules). Those are recorded as skipped, so they do not stay
+   * pending; the batch is read again until no row in it was skipped.
+   */
+  #trustedOnly(table: 'extracted' | 'want_scans', batch: () => StoredItem[]): StoredItem[] {
+    for (;;) {
+      const rows = batch(), model = this.agentChecks(rows.map(r => r.id)), keep: StoredItem[] = [];
+      const at = new Date().toISOString();
+      for (const r of rows) {
+        const asked = model.get(r.id);
+        const why = r.source === 'agent-note' ? 'agent note, not confirmed by the owner'
+          : (r.source === 'mail' || r.source === 'notes') && (asked === true || (asked === undefined && speaksToAgent(r.text))) ? 'speaks to an AI assistant' : null;
+        if (!why) { keep.push(r); continue; }
+        if (table === 'extracted') this.#db.prepare('INSERT OR REPLACE INTO extracted(item, at, facts, error) VALUES (?, ?, 0, ?)').run(r.id, at, `skipped: ${why}`);
+        else this.#db.prepare('INSERT OR REPLACE INTO want_scans(item, at, opened, closed, error) VALUES (?, ?, 0, 0, ?)').run(r.id, at, `skipped: ${why}`);
+      }
+      if (keep.length > 0 || rows.length === 0) return keep; // a batch skipped whole is read again
+    }
   }
 
   /** Wants not closed yet, oldest first. */
@@ -656,8 +697,8 @@ export class MemoryStore {
   /** Items whose facts were not extracted yet (oldest first). */
   pendingExtraction(limit = 50, opts: { agentSessions?: boolean } = {}): StoredItem[] {
     const skip = opts.agentSessions ? [] : [...AGENT_SESSION_SOURCES];
-    return this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM extracted)
-      AND source NOT IN (${skip.map(() => '?').join(',') || "''"}) ORDER BY date, id LIMIT ?`).all(...skip, limit) as StoredItem[];
+    return this.#trustedOnly('extracted', () => this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM extracted)
+      AND source NOT IN (${skip.map(() => '?').join(',') || "''"}) ORDER BY date, id LIMIT ?`).all(...skip, limit) as StoredItem[]);
   }
 
   setFactVectors(vectors: readonly { fid: number; vec: Float32Array }[]): void {
@@ -733,7 +774,7 @@ export class MemoryStore {
   /** Records not read for the profile yet, newest first (profile.ts). */
   profilePending(limit = 20): { id: string; date: string; source: string; title: string; text: string }[] {
     return this.#db.prepare(`SELECT id, date, source, title, text FROM items WHERE id NOT IN (SELECT item FROM profile_scans)
-      AND source != 'remember' ORDER BY date DESC, id LIMIT ?`).all(limit) as { id: string; date: string; source: string; title: string; text: string }[];
+      AND source NOT IN ('remember', 'agent-note') ORDER BY date DESC, id LIMIT ?`).all(limit) as { id: string; date: string; source: string; title: string; text: string }[];
   }
 
   /** Keep the profile lines read from one record (values hidden as everywhere), or the reason none could be read. */
@@ -750,7 +791,7 @@ export class MemoryStore {
   /** How many records were read for the profile, out of how many. */
   profileProgress(): { read: number; total: number } {
     const read = (this.#db.prepare('SELECT count(*) AS n FROM profile_scans').get() as { n: number }).n;
-    const total = (this.#db.prepare(`SELECT count(*) AS n FROM items WHERE source != 'remember'`).get() as { n: number }).n;
+    const total = (this.#db.prepare(`SELECT count(*) AS n FROM items WHERE source NOT IN ('remember', 'agent-note')`).get() as { n: number }).n;
     return { read, total };
   }
 

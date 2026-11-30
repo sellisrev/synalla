@@ -19,11 +19,12 @@ import { VERSION } from './version.ts';
 import type { RevealPage } from './reveal_page.ts';
 import { decide } from './recall_guard.ts';
 import type { RecallLogEntry } from './store.ts';
+import { STAND_IN } from './pseudonyms.ts';
 
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 interface StoreLike {
-  addItem(i: { id: string; date: string; source: string; title: string; chunks: string[]; text?: string }): number[];
+  addItem(i: { id: string; date: string; source: string; title: string; chunks: string[]; text?: string; freshStandIns?: boolean }): number[];
   setVectors(v: { cid: number; vec: Float32Array }[]): void;
   keywordSearch(q: string, k?: number): number[];
   /** The local check model's injection answer per item, where it was asked (checks.ts). */
@@ -60,13 +61,13 @@ export const PULL_WINDOWS = [
 
 /** What the agent is told about stand-ins and the local page (initialize instructions; also in the shipped skill). */
 export const INSTRUCTIONS = "Use `recall` before answering questions about the owner's past work, decisions, people or plans; "
-  + 'use `remember` when the owner states something worth keeping.\n\n'
+  + 'use `remember` when the owner states something worth keeping (it is kept as your note until the owner confirms it).\n\n'
   + 'Private values in the memory reach you as stand-ins that say what they are and stay the same everywhere: '
   + '⟦IBAN 2⟧, ⟦card number 1⟧, ⟦Wi-Fi password 1⟧, ⟦tax ID 1⟧. Reason with them as with the values ("the rent goes to ⟦IBAN 2⟧"), '
   + 'quote them exactly, never guess or reconstruct a value, and never ask the owner to paste one into this conversation. '
-  + 'When the owner needs to see the real values, call `show_to_owner` with your answer as written (stand-ins included) and give '
-  + 'the owner the link it returns: it opens a page on their own computer with the values put back, which never passes through '
-  + 'this session. If the owner types a real value, recall finds it under its stand-in.';
+  + 'When the owner needs to see the real values, call `show_to_owner` with your answer as written (stand-ins included): it '
+  + "opens a page on the owner's own screen with the values put back, which never passes through this session; you get no "
+  + 'link. Only stand-ins you received from recall are shown.';
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 interface Request { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, unknown> }
@@ -99,8 +100,9 @@ const TOOLS = [
   },
   {
     name: 'show_to_owner',
-    description: 'Give the owner a link to see your answer with the real values in place of stand-ins like ⟦IBAN 2⟧. The page is '
-      + "on the owner's computer and the values never reach this conversation. Pass your answer exactly as you wrote it.",
+    description: "Open a page on the owner's screen that shows your answer with the real values in place of stand-ins like ⟦IBAN 2⟧. "
+      + 'Only stand-ins this conversation received from recall are shown; the values never reach this conversation and you get no link. '
+      + 'Pass your answer exactly as you wrote it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -113,7 +115,8 @@ const TOOLS = [
   {
     name: 'remember',
     description: "Store a note in the owner's memory, e.g. a decision, a preference or a fact the owner stated. "
-      + 'Secrets and money and ID numbers are replaced by stand-ins before storing; stand-ins you pass stay as they are.',
+      + 'It is kept as your note (marked untrusted, not read for facts) until the owner confirms it. '
+      + 'Secrets and money and ID numbers are replaced by new stand-ins before storing; stand-ins you pass stay as they are.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -148,13 +151,17 @@ export class McpServer {
   #guard: boolean;
   #session = randomUUID();
   #agent = 'unknown agent';
+  #openUrl: ((url: string) => void) | undefined;
+  /** Stand-ins this session was given by recall, facts_about or what_changed: the only ones show_to_owner reveals. */
+  #given = new Set<string>();
 
-  constructor(store: StoreLike, opts: { embedder?: Embedder; now?: () => Date; revealPage?: () => Promise<RevealPage>; guard?: boolean } = {}) {
+  constructor(store: StoreLike, opts: { embedder?: Embedder; now?: () => Date; revealPage?: () => Promise<RevealPage>; guard?: boolean; openUrl?: (url: string) => void } = {}) {
     this.#store = store;
     this.#guard = opts.guard ?? true;
     this.#embedder = opts.embedder;
     this.#now = opts.now ?? (() => new Date());
     this.#startPage = opts.revealPage;
+    this.#openUrl = opts.openUrl;
   }
 
   /** Stop the local page, if it was started. */
@@ -211,7 +218,10 @@ export class McpServer {
         : name === 'facts_about' ? this.#factsAbout(args) : name === 'what_changed' ? this.#whatChanged(args)
         : name === 'show_to_owner' ? await this.#showToOwner(args) : null;
       if (data === null) throw new ToolError(`unknown tool: ${String(name)}`);
-      if (name === 'recall' || name === 'facts_about' || name === 'what_changed') this.#pullGuard(String(name), args, data);
+      if (name === 'recall' || name === 'facts_about' || name === 'what_changed') {
+        this.#pullGuard(String(name), args, data);
+        for (const m of JSON.stringify(data).matchAll(STAND_IN)) this.#given.add(m[0]);
+      }
       return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
     } catch (e) {
       if (!(e instanceof ToolError)) throw e;
@@ -257,7 +267,9 @@ export class McpServer {
     if (typeof asked !== 'string' || !asked.trim()) throw new ToolError('question must be a non-empty string');
     const limit = args['limit'] === undefined ? DEFAULT_TOP : args['limit'];
     if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50) throw new ToolError('limit must be an integer from 1 to 50');
-    const q = this.#store.queryStandIns?.(asked) ?? asked; // a real value the owner typed is searched as its stand-in
+    // A real value the owner typed is searched as its stand-in, but only for the owner's own CLI (guard off): for an
+    // agent, a swapped query would confirm a guessed PIN or password by changing the results (security review, 30 Nov).
+    const q = this.#guard ? asked : (this.#store.queryStandIns?.(asked) ?? asked);
     let cids: number[];
     let mode: string;
     let qv: Float32Array | null = null;
@@ -271,12 +283,15 @@ export class McpServer {
     }
     // Mail and notes that speak to an AI assistant get a mark and a warning before their text (prompt injection; the
     // owner's own sessions and remember records are never marked). benchmark/injection/README.md, "Defence test".
-    // Where the local check model was asked at import, its answer stands (blind set: 99.5% of attacks, 1.2% false);
-    // otherwise the rules, which catch the known shapes only.
+    // Where the local check model was asked at import, its answer stands (blind set: 99.5% of attacks, 1.2% false; it
+    // now reads the whole record, in windows); otherwise the rules, which catch the known shapes only. "Rules or model"
+    // was measured on the same blind set: no attack more, 4.7% false instead of 1.2% (injection README, round 2), so
+    // the review's suggestion to always add the rules was not taken (30 Nov 2026).
+    // Notes an agent wrote (agent-note) get the rules: an agent may have been tricked into writing them.
     const rows = this.#store.chunks(cids), model = this.#store.agentChecks?.([...new Set(rows.map(c => c.item))]) ?? new Map<string, boolean>();
     const passages = rows.map((c): Json => {
       const asked = model.get(c.item);
-      const why = c.source !== 'mail' && c.source !== 'notes' ? null
+      const why = c.source !== 'mail' && c.source !== 'notes' && c.source !== 'agent-note' ? null
         : asked === undefined ? speaksToAgent(c.text) : asked ? 'the local check model read it so' : null;
       return why ? { source: c.source, date: c.date, item: c.item, text: `${AGENT_WARNING.replace('{why}', why)}\n${c.text}`,
         untrusted: true, speaks_to_agent: why }
@@ -294,7 +309,8 @@ export class McpServer {
   #factsAbout(args: Record<string, unknown>): Json {
     const subject = args['subject'];
     if (typeof subject !== 'string' || !subject.trim()) throw new ToolError('subject must be a non-empty string');
-    return { subject, facts: this.#store.factsAbout(this.#store.queryStandIns?.(subject) ?? subject).map(factJson) };
+    const s = this.#guard ? subject : (this.#store.queryStandIns?.(subject) ?? subject); // as in recall
+    return { subject, facts: this.#store.factsAbout(s).map(factJson) };
   }
 
   #whatChanged(args: Record<string, unknown>): Json {
@@ -308,10 +324,20 @@ export class McpServer {
     if (typeof text !== 'string' || !text.trim()) throw new ToolError('text must be a non-empty string');
     if (typeof title !== 'string') throw new ToolError('title must be a string');
     if (text.length > 50000) throw new ToolError('text is longer than 50,000 characters');
-    if (!this.#startPage) throw new ToolError('this memory server has no local page (it runs without one in tests or on another machine)');
+    if (!this.#startPage || !this.#openUrl) throw new ToolError('this memory server has no local page (it runs without one in tests or on another machine)');
+    // The link never goes to the agent: an agent with a shell or a fetch tool could open it itself and read every
+    // value (security review, 30 Nov 2026). The server opens it in the owner's browser; the page works once; only
+    // stand-ins this session was given are revealed (the owner's CLI, guard off, may reveal any); each reveal is logged.
+    const inText = [...new Set([...text.matchAll(STAND_IN)].map(m => m[0]))];
+    const allowed = this.#guard ? inText.filter(t => this.#given.has(t)) : inText;
     this.#page ??= this.#startPage();
-    const link = await (await this.#page).publish(text, title.slice(0, 120));
-    return { link, valid_for: '1 hour', note: 'Give the owner this link. It opens on their computer only and shows your answer with the real values.' };
+    const link = await (await this.#page).publish(text, title.slice(0, 120), new Set(allowed));
+    this.#openUrl(link);
+    if (this.#guard && this.#store.logRecall) {
+      this.#store.logRecall({ at: this.#now().getTime(), session: this.#session, agent: this.#agent, tool: 'show_to_owner', query: title.slice(0, 120), items: allowed, paused: false });
+    }
+    return { shown: true, revealed: allowed.length, withheld: inText.length - allowed.length,
+      note: "Opened on the owner's screen. Values are shown only for stand-ins this conversation received from recall; you get no link." };
   }
 
   async #remember(args: Record<string, unknown>): Promise<Json> {
@@ -320,10 +346,19 @@ export class McpServer {
     if (typeof title !== 'string') throw new ToolError('title must be a string');
     if (text.length > 20000) throw new ToolError('text is longer than 20,000 characters; split it');
     const date = this.#now().toISOString();
-    const id = `remember:${date}:${randomUUID().slice(0, 8)}`;
-    const item = { id, date, source: 'remember', title, text };
+    // An agent's note is the agent's word, not the owner's (security review, 30 Nov 2026): it is stored as
+    // `agent-note` with the agent's name, checked for injection at recall, left out of facts and wants until the owner
+    // confirms it, and its values get new stand-ins (no guessing a kept value from the stand-in numbers). The owner's
+    // own CLI (guard off) still stores `remember` records.
+    const source = this.#guard ? 'agent-note' : 'remember';
+    const id = `${source}:${date}:${randomUUID().slice(0, 8)}`;
+    const t = this.#guard ? `${title}${title ? ' ' : ''}(note from ${this.#agent})` : title;
+    const item = { id, date, source, title: t, text };
     const chunks = itemChunks(item);
-    const cids = this.#store.addItem({ id, date, source: 'remember', title, chunks, text });
+    const cids = this.#store.addItem({ id, date, source, title: t, chunks, text, freshStandIns: this.#guard });
+    if (this.#guard && this.#store.logRecall) {
+      this.#store.logRecall({ at: this.#now().getTime(), session: this.#session, agent: this.#agent, tool: 'remember', query: t.slice(0, 120), items: [id], paused: false });
+    }
     if (this.#embedder && cids.length > 0) {
       const stored = this.#store.chunks(cids);
       const vecs = await this.#embedder.embed(stored.map(c => c.text), 'passage');

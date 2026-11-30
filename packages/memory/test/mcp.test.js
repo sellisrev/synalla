@@ -38,15 +38,16 @@ test('remember stores scrubbed text with vectors; recall returns untrusted struc
   const secret = 'ghp_' + 'a1B2'.repeat(9);
   const r = await s.handle(call('remember', { text: `My landlord is Frau Kerschbaumer. Token ${secret}`, title: 'Flat' }));
   assert.equal(r.result.structuredContent.chunks, 1);
-  assert.match(r.result.structuredContent.stored, /^remember:2026-11-24T10:00:00\.000Z:[0-9a-f]{8}$/);
+  // an agent's note is stored as the agent's word, with its name (security review, 30 Nov 2026)
+  assert.match(r.result.structuredContent.stored, /^agent-note:2026-11-24T10:00:00\.000Z:[0-9a-f]{8}$/);
   await s.handle(call('remember', { text: 'The keyboard is a Logitech Wave Keys.' }));
   assert.deepEqual(st.stats().vectors, 2);
   const rec = await s.handle(call('recall', { question: 'Who is my landlord?' }));
   const { mode, passages } = rec.result.structuredContent;
   assert.equal(mode, 'keyword+vector');
   assert.equal(passages[0].untrusted, true);
-  assert.equal(passages[0].source, 'remember');
-  assert.match(passages[0].text, /^\[2026-11-24\] remember \| Flat\nMy landlord is Frau Kerschbaumer\./);
+  assert.equal(passages[0].source, 'agent-note');
+  assert.match(passages[0].text, /^\[2026-11-24\] agent-note \| Flat \(note from unknown agent\)\nMy landlord is Frau Kerschbaumer\./);
   assert.equal(passages[0].text.includes(secret), false);
   assert.deepEqual(JSON.parse(rec.result.content[0].text), rec.result.structuredContent);
   assert.deepEqual(fake.calls, ['passage', 'passage', 'query']);

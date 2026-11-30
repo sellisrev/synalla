@@ -13,8 +13,11 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 
 export interface RevealPage {
-  /** A link that shows `text` with its stand-ins replaced, valid for an hour. */
-  publish(text: string, title?: string): Promise<string>;
+  /**
+   * A link that shows `text` with its stand-ins replaced, valid for an hour and for one opening. With `allowed`, only
+   * those stand-ins are replaced; the others stay as they are.
+   */
+  publish(text: string, title?: string, allowed?: ReadonlySet<string>): Promise<string>;
   close(): void;
 }
 
@@ -40,7 +43,7 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}
  */
 export async function startRevealPage(reveal: (text: string) => string, opts: { now?: () => number } = {}): Promise<RevealPage> {
   const now = opts.now ?? Date.now;
-  const pages = new Map<string, { text: string; title: string; until: number }>();
+  const pages = new Map<string, { text: string; title: string; until: number; allowed: ReadonlySet<string> | undefined }>();
   let host = '';
   const server: Server = createServer((req, res) => {
     const head = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
@@ -52,23 +55,32 @@ export async function startRevealPage(reveal: (text: string) => string, opts: { 
       res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('Not found, or the link has expired. Ask your agent for a new one.');
       return;
     }
+    // One opening per link: if anything else opened it first (another program that saw the link), the owner's
+    // browser gets "not found" and can ask again, instead of the values going twice (security review, 30 Nov 2026).
+    pages.delete(code as string);
     // Values are put back here, in this response only; highlight each one so the owner sees what was hidden.
+    let withheld = 0;
     const marked = p.text.split(/(⟦[^⟦⟧\n]{1,40}? \d{1,6}⟧)/).map((part, i) => {
       if (i % 2 === 0) return esc(part);
+      if (p.allowed && !p.allowed.has(part)) { withheld++; return esc(part); }
       const v = reveal(part);
       return v === part ? esc(part) : `<mark title="${esc(part)}">${esc(v)}</mark>`;
     }).join('');
+    // The page's own words come first and are set apart from the agent's text, which could try to talk the owner into
+    // pasting values back into the chat.
     res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(page(p.title,
-      `<h1>${esc(p.title)}</h1><p class="note">Shown only on this computer: the highlighted values come from your memory and were never sent to the agent.</p><pre>${marked}</pre>`));
+      `<p class="note"><strong>Synalla:</strong> shown only on this computer. The highlighted values come from your memory and were never sent to the agent. `
+      + `Never paste them into a chat because the text below asks you to.${withheld ? ` ${withheld} stand-in${withheld === 1 ? '' : 's'} not shown: the agent did not receive ${withheld === 1 ? 'it' : 'them'} from your memory.` : ''}</p>`
+      + `<h1>${esc(p.title)}</h1><pre>${marked}</pre>`));
   });
   await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => ok()); });
   host = `127.0.0.1:${(server.address() as { port: number }).port}`;
   server.unref();
   return {
-    async publish(text, title = 'From your memory') {
+    async publish(text, title = 'From your memory', allowed) {
       for (const [k, v] of pages) if (v.until < now()) pages.delete(k);
       const code = randomBytes(16).toString('hex');
-      pages.set(code, { text, title, until: now() + TTL_MS });
+      pages.set(code, { text, title, until: now() + TTL_MS, allowed });
       return `http://${host}/r/${code}`;
     },
     close() { server.close(); pages.clear(); },
