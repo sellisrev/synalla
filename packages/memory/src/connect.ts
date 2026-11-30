@@ -87,9 +87,18 @@ function editJsonc(file: string, s: Server): { inserted: string; created: boolea
   return { inserted: ins, created: false };
 }
 
+/** The lines of the top-level `mcp_servers:` block (indented lines after it), or '' when there is none. */
+function yamlBlock(text: string, key: string): string {
+  const m = new RegExp(`^${key}:[^\\n]*\\n((?:[ \\t]+[^\\n]*\\n|[ \\t]*\\n)*)`, 'm').exec(text.endsWith('\n') ? text : text + '\n');
+  return m?.[1] ?? '';
+}
+
 function editYaml(file: string, s: Server): { inserted: string; created: boolean } | 'already' {
   const text = readFileSync(file, 'utf8');
-  if (new RegExp(`^\\s+${SERVER_NAME}:`, 'm').test(text)) return 'already';
+  // "already" only when this server is a key inside mcp_servers, not any indented line of that name elsewhere
+  if (new RegExp(`^[ \\t]+["']?${SERVER_NAME}["']?:`, 'm').test(yamlBlock(text, 'mcp_servers'))) return 'already';
+  // a non-empty one-line mapping (mcp_servers: {a: ...}) would get a second mcp_servers key: refuse rather than break it
+  if (/^mcp_servers:[ \t]*\{[^}\n]*\S[^}\n]*\}/m.test(text)) throw new Error(`${file} lists mcp_servers on one line; add ${SERVER_NAME} there by hand`);
   const m = /^mcp_servers:[ \t]*(\{\s*\})?[ \t]*(#.*)?$/m.exec(text);
   let next: string, ins: string;
   if (m && m[1]) { ins = `mcp_servers:\n${yamlEntry(s, '  ')}`; next = text.slice(0, m.index) + ins + text.slice(m.index + m[0].length + 1); }
@@ -143,7 +152,9 @@ const CONNECTORS: Connector[] = [
     connect(env, s, bak) {
       const file = join(env.home, '.codex', 'config.toml');
       const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-      if (text.includes(`[mcp_servers.${SERVER_NAME}]`)) return { status: 'already', detail: 'already set up' };
+      if (new RegExp(`^\\s*\\[mcp_servers\\.["']?${SERVER_NAME}["']?\\]`, 'm').test(text)) return { status: 'already', detail: 'already set up' };
+      // an inline table (mcp_servers = { ... }) cannot take a [mcp_servers.x] section after it: TOML would reject the file
+      if (/^\s*mcp_servers\s*=/m.test(text)) throw new Error(`${file} defines mcp_servers inline; add ${SERVER_NAME} there by hand`);
       if (env.has('codex')) {
         const r = env.run('codex', ['mcp', 'add', SERVER_NAME, '--', s.command, ...s.args]);
         if (r.status === 0) return { status: 'connected', detail: 'added', undo: { agent: 'codex', cmd: 'codex', args: ['mcp', 'remove', SERVER_NAME] } };

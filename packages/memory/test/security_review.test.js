@@ -139,3 +139,26 @@ test('restore reads the recovery code from stdin (not the command line), then a 
     assert.match(out.join(''), /stays in your shell history/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('connect refuses config shapes it would break, and "already set up" means inside mcp_servers only', async () => {
+  const { connectAll } = await import('../src/connect.ts');
+  const root = mkdtempSync(join(tmpdir(), 'synalla-sec-connect-'));
+  try {
+    const home = join(root, 'home'), appData = join(root, 'appdata'), data = join(root, 'data');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(home, '.codex'), { recursive: true }); mkdirSync(join(home, '.hermes'), { recursive: true }); mkdirSync(appData, { recursive: true });
+    const env = { home, appData, has: () => false, run: () => ({ status: 1, out: '' }) };
+    const server = { command: 'node', args: ['serve'] };
+    writeFileSync(join(home, '.codex', 'config.toml'), 'mcp_servers = { other = { command = "x" } }\n');
+    // a mention of the name outside mcp_servers is not "already"; a one-line mcp_servers map is refused
+    writeFileSync(join(home, '.hermes', 'config.yaml'), 'notes:\n  synalla-memory: try it\nmcp_servers: {other: {command: x}}\n');
+    const r = connectAll(env, server, data);
+    const codex = r.find(o => o.agent === 'codex'), hermes = r.find(o => o.agent === 'hermes');
+    assert.equal(codex.status, 'failed'); assert.match(codex.detail, /inline/);
+    assert.equal(hermes.status, 'failed'); assert.match(hermes.detail, /one line/);
+    assert.equal(readFileSync(join(home, '.codex', 'config.toml'), 'utf8'), 'mcp_servers = { other = { command = "x" } }\n', 'left as it was');
+    writeFileSync(join(home, '.hermes', 'config.yaml'), 'notes:\n  synalla-memory: try it\nmcp_servers:\n  other:\n    command: x\n');
+    assert.equal(connectAll(env, server, data).find(o => o.agent === 'hermes').status, 'connected');
+    assert.equal(connectAll(env, server, data).find(o => o.agent === 'hermes').status, 'already');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
