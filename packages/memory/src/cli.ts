@@ -22,7 +22,7 @@
 // Settings live in <home>/config.json; keys live in the OS keychain.
 
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryStore } from './store.ts';
@@ -620,6 +620,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         };
         const page = await (env.startProfilePage ?? startProfilePage)(view);
         writeFileSync(join(env.home, 'profile-url.txt'), page.url + '\n');
+        writeFileSync(join(env.home, 'profile.pid'), String(process.pid)); // so uninstall (disconnect) can stop it
         env.out(`What your memory knows about you: ${page.url}\n`);
         if (!rest.includes('--no-open')) (env.openUrl ?? openInBrowser)(page.url);
         let chat: { url: string; stop(): void } | null = null;
@@ -644,6 +645,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         const idleMs = env.profileIdleMs ?? 30 * 60000;
         while (Date.now() - page.lastSeen() < idleMs) await new Promise(r => setTimeout(r, Math.min(idleMs, 5000)));
         page.close(); store.close();
+        rmSync(join(env.home, 'profile.pid'), { force: true });
         stopped = true;
         return 0;
       }
@@ -653,6 +655,14 @@ export async function main(argv: string[], env: Env): Promise<number> {
         // OpenCode, Hermes, OpenClaw. The MCP command is this very program, by absolute path.
         const cenv = env.connectEnv ?? systemConnectEnv(env.userHome ?? homedir());
         if (cmd === 'disconnect') {
+          // A first-run page still open holds the program's files; stop it. The page removes this file when it ends,
+          // so a pid found here is a page still running (not a number since reused by another program).
+          const pidFile = join(env.home, 'profile.pid');
+          if (existsSync(pidFile)) {
+            const pid = Number(readFileSync(pidFile, 'utf8'));
+            if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) { try { process.kill(pid); } catch { /* already gone */ } }
+            rmSync(pidFile, { force: true });
+          }
           const r = disconnectAll(cenv, env.home);
           if (r.length === 0) env.out('No agent was connected by Synalla memory on this computer.\n');
           for (const x of r) env.out(`${x.ok ? 'Done' : 'Check'}: ${x.agent}: ${x.detail}\n`);
