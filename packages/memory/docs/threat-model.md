@@ -42,8 +42,9 @@ protection ends. Every claim names the test or the code that backs it.
 - **The agent's own model** sees what it is given. Synalla cannot see or control what an agent does with records
   after it has them, beyond the marks, stand-ins and limits above.
 - **A readable export** (`export --plain`) is not encrypted.
-- **One memory for every agent.** Every connected agent can read every record; there is no per-agent scope yet, and the
-  per-session limit restarts when an agent restarts the memory server (the 3,000-a-day limit across agents holds).
+- **One memory for every agent.** Every connected agent can read every record; there is no per-agent scope yet. Agents
+  connected by `connect` keep their read limits across restarts of the memory server (`serve --agent`); one set up by
+  hand without it gets its per-session limit back on a restart (the 3,000-a-day limit across agents always holds).
 - **No outside audit yet.** The code has had internal adversarial reviews only (the latest on 30 Nov 2026). An
   application for a free audit by an independent team is planned.
 
