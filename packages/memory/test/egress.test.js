@@ -58,7 +58,9 @@ test('each module is guarded even when a fetch is injected', async () => {
 test('no source file calls fetch except through the outgoing check', () => {
   const dir = new URL('../src/', import.meta.url);
   for (const f of readdirSync(dir).filter(n => n.endsWith('.ts') && n !== 'egress.ts')) {
-    const code = readFileSync(new URL(f, dir), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    // comments and plain string literals are not code (a header name like 'sec-fetch-site' is not a call)
+    const code = readFileSync(new URL(f, dir), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
     // The global fetch used as a value: not a property (o.fetch), not a key (fetch:), not a type (typeof fetch).
     const bare = [...code.matchAll(/(?<![.\w])fetch\b(?!\s*\??:)/g)].filter(m => !/typeof\s+$/.test(code.slice(Math.max(0, m.index - 8), m.index)));
     assert.deepEqual(bare.map(m => code.slice(m.index - 20, m.index + 20)), [], `${f} uses fetch directly`);

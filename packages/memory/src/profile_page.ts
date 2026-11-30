@@ -82,9 +82,13 @@ export async function startProfilePage(v: ProfileView): Promise<{ url: string; c
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? '').split('?')[0] ?? '';
-    const origin = req.headers.origin;
+    const origin = req.headers.origin, site = req.headers['sec-fetch-site'];
+    // The page's own forms post with Origin "null" (it sends no referrer), so "null" alone cannot tell them from a
+    // sandboxed frame on another site; browsers also say where a request comes from, and only same-origin posts pass
+    // (security review, 30 Nov 2026). The secret path still guards clients that send neither header.
     const ok = req.headers.host === host && (path === base || path.startsWith(base + '/'))
-      && (req.method === 'GET' || (req.method === 'POST' && (origin === undefined || origin === `http://${host}` || origin === 'null')));
+      && (req.method === 'GET' || (req.method === 'POST' && (origin === undefined || origin === `http://${host}` || origin === 'null')
+        && (site === undefined || site === 'same-origin')));
     if (!ok) { res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('Not found.'); return; }
     seen = Date.now();
     if (req.method === 'GET') { res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(render(v, base)); return; }

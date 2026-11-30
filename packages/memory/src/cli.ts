@@ -651,7 +651,8 @@ export async function main(argv: string[], env: Env): Promise<number> {
           recoverySaved: () => { c.recoverySavedAt = env.now().toISOString(); save(env, c); },
         };
         const page = await (env.startProfilePage ?? startProfilePage)(view);
-        writeFileSync(join(env.home, 'profile-url.txt'), page.url + '\n');
+        // the link holds the page's secret: owner-only, and removed when the page closes (security review, 30 Nov 2026)
+        writeFileSync(join(env.home, 'profile-url.txt'), page.url + '\n', { mode: 0o600 });
         writeFileSync(join(env.home, 'profile.pid'), String(process.pid)); // so uninstall (disconnect) can stop it
         env.out(`What your memory knows about you: ${page.url}\n`);
         if (!rest.includes('--no-open')) (env.openUrl ?? openInBrowser)(page.url);
@@ -678,6 +679,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
         while (Date.now() - page.lastSeen() < idleMs) await new Promise(r => setTimeout(r, Math.min(idleMs, 5000)));
         page.close(); store.close();
         rmSync(join(env.home, 'profile.pid'), { force: true });
+        rmSync(join(env.home, 'profile-url.txt'), { force: true });
         stopped = true;
         return 0;
       }

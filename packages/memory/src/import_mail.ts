@@ -323,7 +323,11 @@ export function mailItem(bin: string, sep: string, sampled: Set<string>): MailIt
   if (!text && !title) return 'empty';
   const mid = (top.headers.get('message-id') ?? '').trim() || createHash('sha256').update(bin.slice(0, 4096), 'latin1').digest('hex');
   const item = { id: 'mail:' + createHash('sha256').update(mid).digest('hex').slice(0, 16), date: date.toISOString(), source: 'mail', title, text };
-  return { ...item, chunks: itemChunks(item), ...(lab.includes('Sent') ? { sent: true } : {}) };
+  // "Sent" skips the injection check (the owner's own words), so it is trusted only where Gmail wrote it: Takeout's
+  // separator is "From <id>@xxx ...", and Gmail's own label header comes first (parsePart keeps the first). In any
+  // other mbox a sender could add the header (security review, 30 Nov 2026).
+  const takeout = /^From \d+@xxx /.test(sep);
+  return { ...item, chunks: itemChunks(item), ...(takeout && lab.includes('Sent') ? { sent: true } : {}) };
 }
 
 /** Each message of an mbox file with its "From " separator line, streamed in 1 MB reads. A separator is a line starting

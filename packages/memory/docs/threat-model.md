@@ -59,11 +59,11 @@ command its file named; look-alike characters hiding an address to an AI. Still 
 - `restore --code` takes the code on the command line (shell history, process list); the passphrase advice for
   machines without a keychain puts it in agent config files.
 - The local model server for checks has no API key and is reachable by other programs on the computer while it runs.
-- The first-run page accepts requests from sandboxed frames (the secret link still blocks them) and leaves its link in
-  a file while it runs.
 - Per-agent scopes and limits that survive a restart; `connect` parsing unusual Codex and Hermes config shapes.
-- The OpenClaw importer trusts file names stored in OpenClaw's database and allows large decompressed archives.
-- In plain mbox files (not Gmail Takeout), a sender can forge the "Sent" label that skips the check model.
+
+Also fixed the same evening: the first-run page refusing posts from sandboxed frames on other sites and removing its
+saved link when it closes; the OpenClaw importer accepting only plain archive names and at most 64 MB unpacked; the
+"Sent" label (which skips the check model) trusted only in Gmail Takeout files.
 
 ## Reporting a problem
 

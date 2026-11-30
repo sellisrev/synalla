@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepLines, scanProfile } from '../src/profile.ts';
@@ -81,6 +81,9 @@ test('the page: loopback with a secret; forms forget, correct, rename, confirm t
     const u = new URL(p.url);
     assert.equal((await req(`${u.origin}/p/${'0'.repeat(32)}`)).status, 404, 'wrong secret');
     assert.equal((await req(p.url + '/forget/7', { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 404, 'other sites cannot post');
+    // a sandboxed frame on another site sends Origin "null", like the page itself; the browser's Sec-Fetch-Site tells them apart
+    assert.equal((await req(p.url + '/forget/7', { method: 'POST', headers: { origin: 'null', 'sec-fetch-site': 'cross-site' } })).status, 404, 'sandboxed frames cannot post');
+    assert.equal((await req(p.url + '/forget/7', { method: 'POST', headers: { origin: 'null', 'sec-fetch-site': 'same-origin' } })).status, 303, 'the page itself can');
     const { request } = await import('node:http');
     const rebound = await new Promise(done => request({ host: u.hostname, port: u.port, path: u.pathname, headers: { host: 'evil.example' } }, r => { r.resume(); done(r.statusCode); }).end());
     assert.equal(rebound, 404, 'DNS rebinding refused');
@@ -112,7 +115,7 @@ test('profile command: name found, page link saved and opened, records read with
     assert.match(text, /What your memory knows about you: http:\/\/127\.0\.0\.1:\d+\/p\/[0-9a-f]{32}/);
     assert.match(text, /Read 1 record\(s\) for the profile/);
     assert.equal(opened.length, 1);
-    assert.equal(readFileSync(join(root, 'home', 'profile-url.txt'), 'utf8').trim(), opened[0]);
+    assert.equal(existsSync(join(root, 'home', 'profile-url.txt')), false, 'the saved link (it holds the secret) is removed when the page closes');
     assert.ok(JSON.parse(readFileSync(join(root, 'home', 'config.json'), 'utf8')).owner, 'an owner name was found');
   } finally { chat.close(); rmSync(root, { recursive: true, force: true }); }
 });

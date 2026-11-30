@@ -116,9 +116,12 @@ function windowEvents(db: Db, dbPath: string, sessionId: string, cold: { table: 
       const chunks = cold.chunks ? db.prepare('SELECT archive_name, archive_blob FROM session_transcript_cold_archive_chunks WHERE session_id = ? ORDER BY chunk_index').all(sessionId) as
         { archive_name: string; archive_blob: Buffer | null }[] : [];
       for (const part of chunks.length ? chunks : [parent]) {
+        // a name from the database must stay inside the cold folder (no "..", no separators), and an archive may not
+        // expand past 64 MB (security review, 30 Nov 2026)
+        if (parent.storage !== 'sqlite' && (!/^[\w.-]+$/.test(part.archive_name) || part.archive_name.includes('..'))) throw new Error(`cold archive name not accepted: ${String(part.archive_name).slice(0, 80)}`);
         const bytes = parent.storage === 'sqlite' ? part.archive_blob : readFileSync(join(coldDir(dbPath), part.archive_name));
         if (!bytes) throw new Error(`cold archive ${part.archive_name} has no stored copy`);
-        const text = zstdDecompressSync(bytes, { maxOutputLength: 1 << 30 }).toString('utf8');
+        const text = zstdDecompressSync(bytes, { maxOutputLength: 64 << 20 }).toString('utf8');
         for (const line of text.split('\n')) {
           if (!line.trim()) continue;
           const r = JSON.parse(line) as { kind?: string; row?: { seq?: number; event_json?: string } };
