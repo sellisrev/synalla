@@ -762,9 +762,13 @@ export class MemoryStore {
   }
 
   /** The owner forgets a line, or corrects it; a correction is also remembered, so agents recall it. */
-  changeProfileLine(lid: number, change: { forget: true } | { correction: string }, at: Date = new Date()): boolean {
+  changeProfileLine(lid: number, change: { forget: true } | { done: true } | { correction: string }, at: Date = new Date()): boolean {
     const row = this.#db.prepare('SELECT text FROM profile_lines WHERE lid = ?').get(lid) as { text: string } | undefined;
     if (!row) return false;
+    if ('done' in change) { // a loose end the owner has dealt with: it stays in the profile, off the loose-ends list
+      this.#db.prepare(`UPDATE profile_lines SET status = 'done', changed_at = ? WHERE lid = ?`).run(at.toISOString(), lid);
+      return true;
+    }
     if ('forget' in change) {
       this.#db.prepare(`UPDATE profile_lines SET status = 'forgotten', changed_at = ? WHERE lid = ?`).run(at.toISOString(), lid);
       return true;

@@ -9,13 +9,14 @@
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { looseEnd } from './profile.ts';
 
 export interface ProfileView {
   owner(): string;
   setOwner(name: string): void;
   progress(): { read: number; total: number; reading: boolean; secsPerRecord: number | null };
   lines(): { lid: number; date: string; source: string; text: string; quote: string; status: string; correction: string | null }[];
-  change(lid: number, change: { forget: true } | { correction: string }): boolean;
+  change(lid: number, change: { forget: true } | { done: true } | { correction: string }): boolean;
   /** The recovery code while the owner has not confirmed saving it, else null. */
   recoveryCode(): string | null;
   recoverySaved(): void;
@@ -33,16 +34,20 @@ function render(v: ProfileView, base: string): string {
     : `Read ${p.read} of ${p.total} records.`;
   const rec = code ? `<section class="key"><h2>Your recovery code</h2><p>With this code and your backup, your memory comes back on a new computer. Without it, it does not. Keep it in your password manager or on paper.</p>
 <p class="code">${esc(code)}</p><form method="post" action="${base}/recovery-saved"><button>I have saved it</button></form></section>` : '';
-  const items = lines.map(l => `<li><p class="line">${esc(l.status === 'corrected' && l.correction ? l.correction : l.text)}${l.status === 'corrected' ? ' <span class="tag">corrected</span>' : ''}</p>
+  const card = (l: (typeof lines)[number], loose: boolean) => `<li><p class="line">${esc(l.status === 'corrected' && l.correction ? l.correction : l.text)}${l.status === 'corrected' ? ' <span class="tag">corrected</span>' : l.status === 'done' ? ' <span class="tag">done</span>' : ''}</p>
 <details><summary>${esc(l.date.slice(0, 10))}, from ${esc(SOURCES[l.source] ?? l.source)}</summary><blockquote>${esc(l.quote)}</blockquote></details>
-<div class="acts"><form method="post" action="${base}/forget/${l.lid}"><button>Forget this</button></form>
-<form method="post" action="${base}/correct/${l.lid}" class="fix"><input name="text" aria-label="Correct it" placeholder="Correct it: write what is true" maxlength="500"><button>Save</button></form></div></li>`).join('\n');
+<div class="acts">${loose ? `<form method="post" action="${base}/done/${l.lid}"><button>Done</button></form>` : ''}<form method="post" action="${base}/forget/${l.lid}"><button>Forget this</button></form>
+<form method="post" action="${base}/correct/${l.lid}" class="fix"><input name="text" aria-label="Correct it" placeholder="Correct it: write what is true" maxlength="500"><button>Save</button></form></div></li>`;
+  const open = lines.filter(l => l.status === 'shown' && looseEnd(l.text));
+  const rest = lines.filter(l => !open.includes(l));
+  const loose = open.length ? `<h2>Loose ends</h2><p class="note">Things you said you would do or still need. Mark them done when they are.</p><ul>${open.map(l => card(l, true)).join('\n')}</ul><h2>The rest</h2>` : '';
+  const items = loose + (rest.length ? `<ul>${rest.map(l => card(l, false)).join('\n')}</ul>` : '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">${p.reading ? '<meta http-equiv="refresh" content="30">' : ''}<title>What your memory knows about you</title><style>
 :root{--bg:#f7f8f6;--fg:#1b1f1d;--muted:#5f6763;--line:#dde2de;--card:#fff;--accent:#1f6f5c}
 @media (prefers-color-scheme:dark){:root{--bg:#141716;--fg:#e8ece9;--muted:#9aa39e;--line:#2b312e;--card:#1b1f1d;--accent:#5ec2a6}}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
-main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:0 0 6px}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:20px 0 6px}
 p.note{color:var(--muted);margin:0 0 20px}ul{list-style:none;padding:0;margin:0}li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 10px}
 .line{margin:0 0 6px;font-weight:500}details{color:var(--muted);font-size:14px}blockquote{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--line)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.fix{display:flex;gap:6px;flex:1;min-width:240px}input{flex:1;min-width:0;font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
@@ -55,7 +60,7 @@ button{font:inherit;font-size:14px;padding:4px 12px;border-radius:6px;border:1px
 ${rec}
 <form method="post" action="${base}/name" class="who"><label for="owner">Your name, as your records use it:</label><input id="owner" name="name" value="${esc(v.owner())}" maxlength="80"><button>Save</button></form>
 <p class="note">${esc(status)}</p>
-${lines.length ? `<ul>${items}</ul>` : ''}
+${items}
 </main></body></html>`;
 }
 
@@ -81,8 +86,8 @@ export async function startProfilePage(v: ProfileView): Promise<{ url: string; c
     if (req.method === 'GET') { res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(render(v, base)); return; }
     void body(req).then(f => {
       const rest = path.slice(base.length);
-      const m = /^\/(forget|correct)\/(\d{1,12})$/.exec(rest);
-      if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : { correction: f.get('text') ?? '' });
+      const m = /^\/(forget|done|correct)\/(\d{1,12})$/.exec(rest);
+      if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : m[1] === 'done' ? { done: true } : { correction: f.get('text') ?? '' });
       else if (rest === '/name') { const n = (f.get('name') ?? '').trim(); if (n) v.setOwner(n.slice(0, 80)); }
       else if (rest === '/recovery-saved') v.recoverySaved();
       res.writeHead(303, { ...head, location: base }).end();

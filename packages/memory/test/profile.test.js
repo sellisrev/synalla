@@ -124,3 +124,25 @@ test('code details are left out, life and decisions stay (demo store, 30 Nov)', 
   for (const t of ['Maya purchased a Samsung Galaxy S25 Ultra for €1,399.00 from Fnac in Lisbon.', 'Maya decided to migrate the core ledger service from Go to Rust.',
     'She and Tomas booked a dinner reservation at Taberna Real for their anniversary on March 14th.', 'She completed a run in Parque das Nações, 10km in 58 minutes and 12 seconds.']) assert.ok(!codeDetail(t), t);
 });
+
+test('loose ends: plans, promises, needs and reminders; not things done or decided; listed first with a Done button', async () => {
+  const { looseEnd } = await import('../src/profile.ts');
+  for (const t of ['She needs to research cafes in the Alfama district for a team offsite.', 'She promised Tomas she would prep for the 10k run.',
+    'Maya set a reminder for Wednesday 7:00 PM to start the paella prep.', 'She plans to go for a run on the weekend.']) assert.ok(looseEnd(t), t);
+  for (const t of ['Maya purchased a Samsung Galaxy S25 Ultra for €1,399.', 'Maya decided to use Tokio and Serde. ("I want to stick with Tokio")',
+    'Tomas requested that logs be in JSON.', 'She completed a 10km run in 58 minutes.']) assert.ok(!looseEnd(t), t);
+  const lines = [
+    { lid: 1, date: '2026-03-09T10:00:00Z', source: 'claude-code', text: 'She needs to research cafes in the Alfama district.', quote: 'research cafes', status: 'shown', correction: null },
+    { lid: 2, date: '2026-03-02T10:00:00Z', source: 'claude-code', text: 'Maya bought a phone at Fnac.', quote: 'Fnac', status: 'shown', correction: null }];
+  const done = [];
+  const p = await startProfilePage({ owner: () => 'Maya', setOwner() {}, progress: () => ({ read: 2, total: 2, reading: false, secsPerRecord: null }), lines: () => lines,
+    change: (lid, c) => { done.push([lid, c]); return true; }, recoveryCode: () => null, recoverySaved() {} });
+  try {
+    const html = (await req(p.url)).text;
+    assert.ok(html.indexOf('Loose ends') < html.indexOf('Alfama') && html.indexOf('Alfama') < html.indexOf('The rest') && html.indexOf('The rest') < html.indexOf('Fnac'));
+    assert.match(html, /\/done\/1"/);
+    assert.doesNotMatch(html, /\/done\/2"/);
+    await req(p.url + '/done/1', { method: 'POST', headers: { origin: new URL(p.url).origin } });
+    assert.deepEqual(done, [[1, { done: true }]]);
+  } finally { p.close(); }
+});

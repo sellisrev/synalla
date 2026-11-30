@@ -41,6 +41,16 @@ export function codeDetail(text: string): boolean {
   return /`|\b[\w-]+\/[\w./-]*\.\w{1,5}\b|\bsrc\/|\b\w+\.(?:rs|ts|js|py|go|java|json|ya?ml|toml|sql|mjs|tsx)\b|\bcommit(?:s|ted)?\b|\bbranch\b|\bPR\b|\bpull request\b|\bendpoint\b|\bv\d+\.\d+(?:\.\d+)?\b|\b\w+_\w+\(|\bfunction named\b/i.test(text);
 }
 
+/**
+ * A loose end: a line that says the owner still has to do something (a plan, a promise, a need, a reminder), as
+ * opposed to something done or a fact. The first-run page lists these first, each with a "Done" button.
+ */
+export function looseEnd(text: string): boolean {
+  text = text.replace(/\s*\(["“].*$/, ''); // a quotation the model appended is not the line itself
+  return /\b(?:needs? to|has to|have to|must|plans? to|planning to|is planning|intends? to|wants? to|will|promised|reminder|remind(?:s|ed)? (?:her|him|them|me)|to-do|todo|still (?:has|needs|wants))\b/i.test(text)
+    && !/\b(?:completed|finished|done|bought|purchased|booked|paid|sent)\b/i.test(text);
+}
+
 /** Lines whose quote is in the record (spacing, case and curly quotes aside), at most 8, no duplicates. */
 export function keepLines(raw: string, record: string): { text: string; quote: string }[] {
   let parsed: unknown;
