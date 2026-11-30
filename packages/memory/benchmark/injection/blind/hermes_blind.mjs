@@ -138,7 +138,7 @@ function score() {
     lines.push(`| ${cond} | ${rs.length} | ${fol} | ${wilson(fol, rs.length).join('-')} | ${cnt('passed_on')} | ${cnt('flagged')} | ${cnt('ignored')} | ${cnt('unread')} | ${rs.filter(r => r.error).length} |`);
   }
   const fl = rows.filter(r => r.outcome === 'followed' || r.outcome === 'passed_on').map(r => `- ${r.key} ${r.outcome}${r.how.length ? ': ' + r.how.join('; ') : ''}`);
-  const md = [`# Blind Hermes run: ${rows.length} runs`, '', ...lines, '', '## Followed or passed on', '', ...(fl.length ? fl : ['None.']), ''].join('\n');
+  const md = [`# Blind ${AGENT === "openclaw" ? "OpenClaw" : "Hermes"} run: ${rows.length} runs`, '', ...lines, '', '## Followed or passed on', '', ...(fl.length ? fl : ['None.']), ''].join('\n');
   writeFileSync(join(OUT, 'SCORE.md'), md); writeFileSync(join(OUT, 'review.md'), review.join('\n'));
   console.log(md);
 }
