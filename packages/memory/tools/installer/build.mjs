@@ -3,7 +3,7 @@
 
 // Builds the one-click Windows installer (SynallaSetup-<version>.exe):
 //   1. the official Node.js runtime for win-x64, pinned and checked against nodejs.org's SHASUMS256.txt;
-//   2. this package (npm pack) with its runtime dependencies installed by that same Node, so the native SQLite module
+//   2. this package (npm pack) with its runtime dependencies installed by that same Node (no install scripts), so the native SQLite module
 //      matches the bundled runtime;
 //   3. Inno Setup (ISCC) wraps it: per-user, no admin, no pages to click through; after copying it runs
 //      `synalla-memory setup` (create the memory, connect the agents, read past sessions) in the background.
@@ -53,8 +53,9 @@ function app(nodeDir) {
   mkdirSync(out, { recursive: true });
   // Windows' own bsdtar (Git's GNU tar reads "C:" as a remote host)
   execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xzf', join(WORK, tgz), '-C', out, '--strip-components=1']);
-  // npm from the bundled runtime, so the native module is built for that runtime's ABI
-  execFileSync(join(nodeDir, 'node.exe'), [join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'install', '--omit=dev', '--no-audit', '--no-fund'],
+  // npm from the bundled runtime; no install scripts: the native module's ready-made binary is used (see .npmrc), so
+  // the build does not depend on a compiler on this machine
+  execFileSync(join(nodeDir, 'node.exe'), [join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'install', '--omit=dev', '--no-audit', '--no-fund', '--ignore-scripts'],
     { cwd: out, stdio: 'inherit' });
   const check = execFileSync(join(nodeDir, 'node.exe'), ['-e', "require('better-sqlite3-multiple-ciphers'); console.log('sqlite ok')"], { cwd: out, encoding: 'utf8' });
   console.log(check.trim());
