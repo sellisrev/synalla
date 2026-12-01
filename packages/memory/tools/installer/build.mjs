@@ -49,7 +49,7 @@ async function nodeRuntime() {
 
 function app(nodeDir) {
   const out = join(STAGE, 'app');
-  const tgz = execFileSync('npm', ['pack', '--silent', '--pack-destination', WORK], { cwd: ROOT, shell: true, encoding: 'utf8' }).trim().split('\n').pop();
+  const tgz = execFileSync(join(nodeDir, 'node.exe'), [join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'pack', '--silent', '--pack-destination', WORK], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').pop();
   mkdirSync(out, { recursive: true });
   // Windows' own bsdtar (Git's GNU tar reads "C:" as a remote host)
   execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xzf', join(WORK, tgz), '-C', out, '--strip-components=1']);
@@ -97,6 +97,10 @@ async function main() {
   mkdirSync(STAGE, { recursive: true });
   const nodeDir = await nodeRuntime();
   app(nodeDir);
+  // the shipped dependencies: no known vulnerability (npm audit), and their list published next to the installer (SBOM)
+  const npm = args => execFileSync(join(nodeDir, 'node.exe'), [join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args], { encoding: 'utf8' });
+  npm(['audit', '--omit=dev', '--audit-level=low']);
+  const sbom = npm(['sbom', '--sbom-format', 'cyclonedx', '--omit=dev']);
   // the runtime's npm and corepack are not needed at run time
   for (const d of ['node_modules', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'corepack', 'corepack.cmd']) rmSync(join(nodeDir, d), { recursive: true, force: true });
   const iss = join(WORK, 'synalla.iss');
@@ -105,7 +109,8 @@ async function main() {
   const exe = readdirSync(join(WORK, 'out')).find(f => f.endsWith('.exe'));
   const sha = createHash('sha256').update(readFileSync(join(WORK, 'out', exe))).digest('hex');
   writeFileSync(join(WORK, 'out', `${exe}.sha256`), `${sha}  ${exe}\n`);
-  console.log(`built ${join(WORK, 'out', exe)}\nsha256 ${sha}`);
+  writeFileSync(join(WORK, 'out', exe.replace(/\.exe$/, '.cdx.json')), sbom);
+  console.log(`built ${join(WORK, 'out', exe)}\nsha256 ${sha}\nSBOM ${exe.replace(/\.exe$/, '.cdx.json')}`);
 }
 
 main().catch(e => { console.error(e.message); process.exit(1); });
