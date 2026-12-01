@@ -56,6 +56,15 @@ test('sidecar: starts llama-server on a free port (CPU) and embeds; stop ends it
   await new Promise(r => s.process.once('exit', r));
 });
 
+test('a stalled embedding endpoint fails after timeoutMs instead of hanging recall', async () => {
+  const stalled = (_u, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+  const e = httpEmbedder({ url: 'http://127.0.0.1:5941', dim: 4, timeoutMs: 50, fetch: stalled });
+  const t0 = Date.now();
+  await assert.rejects(e.embed(['x'], 'query'), err => err.name === 'TimeoutError');
+  assert.ok(Date.now() - t0 < 5000);
+  assert.throws(() => httpEmbedder({ url: 'http://127.0.0.1:5941', dim: 4, timeoutMs: 0 }), /timeoutMs/);
+});
+
 test('sidecar failures say what to do: a missing system library names the package', async () => {
   const { sidecarFailure } = await import('../src/models.ts');
   const m = sidecarFailure(127, './llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory\n');

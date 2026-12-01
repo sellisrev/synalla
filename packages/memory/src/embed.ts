@@ -23,14 +23,17 @@ export interface HttpEmbedderOptions {
   dim: number;
   /** Texts per request. */
   batch?: number;
+  /** Milliseconds a request may take before it fails (a stalled sidecar must not hang recall). */
+  timeoutMs?: number;
   fetch?: typeof fetch;
 }
 
-export function httpEmbedder({ url, model = 'embed', dim, batch = 32, fetch: base }: HttpEmbedderOptions): Embedder {
+export function httpEmbedder({ url, model = 'embed', dim, batch = 32, timeoutMs = 120_000, fetch: base }: HttpEmbedderOptions): Embedder {
   const u = new URL(url);
   const f = guardFetch('embed', sameOrigin(u), base ? { base } : {});
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new TypeError('url must be http or https');
   if (!Number.isSafeInteger(dim) || dim < 1) throw new TypeError('dim must be a positive integer');
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new TypeError('timeoutMs must be a positive integer');
   const endpoint = new URL('v1/embeddings', u.href.endsWith('/') ? u.href : u.href + '/');
   return {
     dim,
@@ -38,7 +41,8 @@ export function httpEmbedder({ url, model = 'embed', dim, batch = 32, fetch: bas
       const out: Float32Array[] = [];
       for (let i = 0; i < texts.length; i += batch) {
         const input = texts.slice(i, i + batch).map(t => (kind === 'query' ? QUERY_INSTRUCT + t : t));
-        const r = await f(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input, model }) });
+        const r = await f(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input, model }),
+          signal: AbortSignal.timeout(timeoutMs) });
         if (!r.ok) throw new Error(`embedding endpoint answered ${r.status}`);
         const body = (await r.json()) as { data?: { index?: number; embedding?: unknown }[] };
         const data = [...(body.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
