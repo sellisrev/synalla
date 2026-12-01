@@ -45,13 +45,13 @@ const proseSecret = (v: string) => !VAULTS.test(v) && !/^[A-Za-z]+(?:\.[A-Za-z]+
 const appPassword = (v: string) => /^[a-z]{16}$/.test(v) && (v.match(/[aeiou]/g) ?? []).length <= 3;
 /** Placeholders, masked values, code that reads a secret, and documentation examples: never secrets. */
 function isPlaceholder(v: string): boolean {
-  const s = v.replace(/^["'`«\s]+|["'`»\s,;:!?)]+$/g, '');
+  let a = 0, b = v.length; while (a < b && /["'`«\s]/.test(v.charAt(a))) a++; while (b > a && /["'`»\s,;:!?)]/.test(v.charAt(b - 1))) b--; const s = v.slice(a, b);
   return s.length === 0 || /^[A-Za-z_]+(?:\.[A-Za-z_]+)+$/.test(s)
     || /^(<[^>]*>|\$\{[^}]*\}|\$\(?[A-Za-z_][A-Za-z0-9_]*\)?|%[A-Za-z_]+%|\{\{[^}]*\}\}|\[[^\]]*\]|![a-z_]+)$/.test(s)
     || /^(?:\$\(|`)/.test(s) // command substitution: the value is read at run time
     || /^(?:p[r]ocess.env|os\.environ|os\.getenv|System\.getenv|getenv|secrets\.|vars\.|env\.|ENV\[|arn:aws)/.test(s) || /^[A-Za-z_][A-Za-z0-9_.]*\(/.test(s)
     || /\.\.\.|…|\*{3,}|x{6,}|X{6,}|•{3,}/.test(s)
-    || /^(?:put|enter|insert|paste) your\b|[_\s-]here$/i.test(s)
+    || /(?:^(?:put|enter|insert|paste) your\b)|(?:[_\s-]here$)/i.test(s)
     || /^(your|my|the)[_-]|^(YOUR|REPLACE|CHANGE|INSERT|ENTER)[_-]?|replace[_-]?me|change[_-]?me|placeholder|dummy|redacted|example|^(xxx+|value|changeit)$/i.test(s)
     || /^[A-Z_]{2,24}$/.test(s);
 }
@@ -135,14 +135,14 @@ const RULES: Rule[] = [
 // Public material, protected from every rule but the strong formats: fingerprints, public keys, key ids, DKIM records,
 // JWK fields, publishable keys and object ids.
 const PUBLIC: RegExp[] = [
-  /(?<![A-Za-z0-9])(?:public[ _-]?key|clé publique|öffentlicher schlüssel|node[ _-]?key|disco[ _-]?key)(?![A-Za-z0-9])["']?[ \t]*(?:[:=]|is|ist|est)?[ \t]*\S+/gi,
+  /(?<![A-Za-z0-9])(?:public[ _-]?key|clé publique|öffentlicher schlüssel|node[ _-]?key|disco[ _-]?key)(?![A-Za-z0-9])["']?[ \t]*(?:(?:[:=]|is|ist|est)[ \t]*)?\S+/gi,
   /\b(?:fingerprint|empreinte|fingerabdruck)\b[^\n]{0,6}?[:=]?[ \t]*(?:[0-9A-F]{4}[ \t]+){4,}[0-9A-F]{4}/gi,
   /\b(?:AC|SM|MM|PN|MG|CA|RE|IS|SK)[0-9a-f]{32}\b/g, /\b(?:SHA256|SHA1|MD5):[A-Za-z0-9+\/=]{16,}/g, /\bv=DKIM1[^"\n]*/g,
   /\b(?:idempotency[ _-]?key|(?:extended[ _-]?)?request[ _-]?id|trace[ _-]?id|correlation[ _-]?id|paypal-request-id|distribution|deployment)\b[^\n]{0,4}?[:=]?[ \t]*\S+/gi,
   /\bidempotency[ _-]?key\b(?:[^\n:=]{0,30}[:=])?[ \t]*[^\s,;]+/gi,
   // SubjectPublicKeyInfo (the DER prefix of every RSA public key), key thumbprints, minisign public keys, data: URIs,
   // ARNs, signatures of webhook bodies, parcel tracking numbers.
-  /MII[BC][A-Za-z0-9+\/]{2}ANBgkqhkiG9w0BAQEFAAOC[A-Za-z0-9+\/=]*/g, /\b(?:thumbprint|x5t(?:#S256)?)\b(?:[ \t]+\(?sha-?(?:1|256)\)?)?[ \t]*[:=]?[ \t]*\S+/gi,
+  /MII[BC][A-Za-z0-9+\/]{2}ANBgkqhkiG9w0BAQEFAAOC[A-Za-z0-9+\/=]*/g, /\b(?:thumbprint|x5t(?:#S256)?)\b(?:[ \t]+\(?sha-?(?:1|256)\)?)?[ \t]*(?:[:=][ \t]*)?\S+/gi,
   /\bminisign\b[^\n]*?[ \t]-P[ \t]+\S+/g, /\bdata:[\w\/+.-]+;base64,[A-Za-z0-9+\/=]+/g, /\barn:aws[\w-]*:[^\s"'`]+/g,
   /\bX-[\w-]*(?:Hmac|Signature)[\w-]*:[ \t]*\S+/gi, /\b1Z[0-9A-Z]{16}\b/g,
   /\b(?:rsa|dsa|ed25519|cv25519|nistp\d+|brainpool\w+)\d*\/(?:0x)?[0-9A-F]{8,40}\b/gi,

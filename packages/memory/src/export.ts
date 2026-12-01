@@ -9,6 +9,7 @@
 
 import type { Target } from './backup.ts';
 import type { StoredItem } from './store.ts';
+import { trimRuns } from './text.ts';
 
 export const README = `# Your Synalla memory, readable copy
 
@@ -16,7 +17,8 @@ One Markdown file per source and month. This copy is NOT encrypted: anyone who c
 It is rewritten on each export; the encrypted backup next to it is the one to restore from.
 `;
 
-const safe = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'other';
+// dashes trimmed in linear time (a /^-+|-+$/g replace is quadratic on a long inner run: CodeQL, 1 Dec 2026)
+const safe = (s: string) => trimRuns(s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-'), /-/, /-/) || 'other';
 
 /** Group items into files: `<source>/<YYYY-MM>.md` (undated items go to `<source>/undated.md`). */
 export function renderPlain(items: Iterable<StoredItem>): Map<string, string> {

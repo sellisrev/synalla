@@ -53,7 +53,7 @@ export function sealManifest(m: Manifest, b: Uint8Array): Buffer {
 export function openManifest(data: Uint8Array, b: Uint8Array): Manifest {
   const buf = Buffer.from(data);
   if (buf.length < 4 + 12 + 16 || !buf.subarray(0, 4).equals(MAGIC)) throw new Error('not a Synalla memory manifest');
-  const d = createDecipheriv('aes-256-gcm', manifestKey(b), buf.subarray(4, 16));
+  const d = createDecipheriv('aes-256-gcm', manifestKey(b), buf.subarray(4, 16), { authTagLength: 16 });
   d.setAAD(AAD);
   d.setAuthTag(buf.subarray(buf.length - 16));
   let text: string;

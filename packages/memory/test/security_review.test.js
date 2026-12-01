@@ -174,3 +174,14 @@ test('serve --agent: the read limits follow the agent across server restarts', a
     assert.equal(st.recallPulls(null, 0).length, 3);
   } finally { st.close(); }
 });
+
+test('scrubbing stays fast on hostile runs of tabs, spaces and dashes (CodeQL polynomial-redos, 1 Dec 2026)', async () => {
+  const { scrub } = await import('../src/scrub.ts'); const { trimRuns } = await import('../src/text.ts');
+  const n = 200000, t0 = Date.now();
+  scrub('public key' + '\t'.repeat(n) + '\n');
+  scrub('thumbprint' + '\t'.repeat(n) + '\n');
+  scrub('token: "x' + ' '.repeat(n) + 'y"');
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  assert.equal(trimRuns('  "abc", ', /["\s]/, /["\s,]/), 'abc');
+  assert.equal(trimRuns('---', /-/, /-/), '');
+});

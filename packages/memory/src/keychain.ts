@@ -153,7 +153,7 @@ export function passphraseKeychain(dir: string, passphrase: () => string | undef
       if (!fs.existsSync(file(name))) return null;
       const b = fs.readFileSync(file(name));
       if (b.length < 4 + 16 + 12 + 16 || !b.subarray(0, 4).equals(PMAGIC)) throw new Error(`${file(name)} is not a Synalla key file`);
-      const d = createDecipheriv('aes-256-gcm', kdf(pass(), b.subarray(4, 20)), b.subarray(20, 32));
+      const d = createDecipheriv('aes-256-gcm', kdf(pass(), b.subarray(4, 20)), b.subarray(20, 32), { authTagLength: 16 });
       d.setAuthTag(b.subarray(b.length - 16));
       try { return new Uint8Array(Buffer.concat([d.update(b.subarray(32, b.length - 16)), d.final()])); } catch {
         throw new Error('wrong passphrase for the memory keys (SYNALLA_MEMORY_PASSPHRASE)');
