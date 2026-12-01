@@ -154,3 +154,21 @@ test('loose ends: plans, promises, needs and reminders; not things done or decid
     assert.deepEqual(done, [[1, { done: true }]]);
   } finally { p.close(); }
 });
+
+test('the page sets what each agent can see: a preset in one click, categories one by one', async () => {
+  const set = [];
+  const p = await startProfilePage({ owner: () => 'Maya', setOwner() {}, progress: () => ({ read: 0, total: 0, reading: false, secsPerRecord: null }), lines: () => [],
+    change: () => true, recoveryCode: () => null, recoverySaved() {},
+    access: { agents: () => [{ id: 'hermes', name: 'Hermes Agent', access: { preset: 'everyday' } }], set: (id, a) => set.push([id, a]) } });
+  try {
+    const html = (await req(p.url)).text;
+    assert.match(html, /What each agent can see/);
+    assert.match(html, /value="everyday" checked/);
+    const post = body => req(p.url + '/access/hermes', { method: 'POST', headers: { origin: new URL(p.url).origin, 'content-type': 'application/x-www-form-urlencoded' }, body });
+    await post('preset=all');
+    await post('preset=custom&allow=family&allow=health&allow=nonsense');
+    await post('preset=everyday&allow=money'); // boxes left ticked do not count under "everyday records only"
+    await req(p.url + '/access/Bad_Id', { method: 'POST', headers: { origin: new URL(p.url).origin }, body: 'preset=all' });
+    assert.deepEqual(set, [['hermes', { preset: 'all' }], ['hermes', { preset: 'custom', allow: ['family', 'health'] }], ['hermes', { preset: 'everyday' }]]);
+  } finally { p.close(); }
+});

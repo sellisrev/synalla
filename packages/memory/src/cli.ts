@@ -12,6 +12,7 @@
 //                            sessions are read only with --agent-sessions (the measured setting left their facts out)
 //   recall <question>        search from the terminal
 //   serve                    run the MCP server on stdio (configure your agent to start this)
+//   access [<agent> all|everyday|default|custom --allow health,family]   what each agent may read (sensitive categories)
 //   backup-to folder <path> | webdav <url> <user> | s3 <endpoint> <bucket> <region> <access key id>
 //                            choose where backups go (WebDAV app password or S3 secret key read from stdin)
 //   backup                   take a snapshot now
@@ -38,6 +39,22 @@ import { ensureModels, startEmbedServer, startChatServer, ensureCheckModel, isCh
   type CheckModelName } from './models.ts';
 import { startRevealPage } from './reveal_page.ts';
 import { McpServer, serveStdio } from './mcp.ts';
+import { CATEGORIES, TRUSTED_BY_DEFAULT, blockedFor, defaultAccess, type AgentAccess, type Category, type Preset } from './sensitivity.ts';
+
+const AGENT_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', opencode: 'OpenCode', pi: 'pi', hermes: 'Hermes Agent', openclaw: 'OpenClaw' };
+
+/** The agents to show on the first-run page: those `connect` set up (connected.json), those with a setting, else every known one. */
+export function agentsForPage(home: string, c: Pick<Config, 'agentAccess'>): string[] {
+  let connected: string[] = [];
+  try { connected = (JSON.parse(readFileSync(join(home, 'connected.json'), 'utf8')) as { agent: string }[]).map(u => u.agent); } catch { /* none yet */ }
+  const ids = [...new Set([...connected, ...Object.keys(c.agentAccess ?? {})])];
+  return ids.length ? ids : Object.keys(AGENT_NAMES);
+}
+
+/** The owner's setting for an agent, else its default (sensitivity.ts). */
+export function accessOf(c: Pick<Config, 'agentAccess'>, agentId: string | undefined): AgentAccess {
+  return (agentId && c.agentAccess?.[agentId]) || defaultAccess(agentId);
+}
 import { backup, restore, folderTarget, webdavTarget, s3Target, listSnapshots, type Target } from './backup.ts';
 import { exportPlain } from './export.ts';
 import { httpChatModel, extractPending } from './facts.ts';
@@ -52,6 +69,8 @@ import { checkModel, type CheckModel, secretsByModel, scrubItemWithModel, speaks
 export interface Config {
   /** The owner's name as their records use it (found from git or the computer's account; the first-run page lets them change it). */
   owner?: string;
+  /** What each agent may read, by agent id (sensitivity.ts); an agent not listed gets its default. */
+  agentAccess?: Record<string, AgentAccess>;
   /** When the owner said, on the first-run page, that the recovery code is saved. */
   recoverySavedAt?: string;
   /** Where this store's keys are kept, when not the system's place: set by `init` from SYNALLA_KEYS_DIR (benchmarks and
@@ -421,9 +440,33 @@ export async function main(argv: string[], env: Env): Promise<number> {
         // The server opens the page itself: the agent never gets the link (security review, 30 Nov 2026).
         const ai = rest.indexOf('--agent'), agentId = ai >= 0 ? rest[ai + 1] ?? '' : undefined;
         if (agentId !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(agentId)) throw new Error('usage: serve [--agent <name: lowercase letters, digits, dashes>]');
+        // What this agent may read: the owner's setting for it, else its default (sensitivity.ts).
+        const blocked = blockedFor(accessOf(c, agentId));
         const srv = new McpServer(store, { ...(em.e ? { embedder: em.e } : {}), revealPage: () => startRevealPage(t => store.reveal(t)), openUrl: env.openUrl ?? openInBrowser,
-          ...(agentId ? { agentId } : {}) });
+          ...(agentId ? { agentId } : {}), blocked });
         try { await serveStdio(srv); return 0; } finally { await srv.close(); store.close(); em.stop(); }
+      }
+      case 'access': {
+        // What each agent may read. `access` lists; `access <agent> all|everyday` sets a preset; `access <agent> custom
+        // --allow health,family` lets that agent see those sensitive categories and no others.
+        const c = load(env), [agent, preset] = rest, ai = rest.indexOf('--allow');
+        const known = [...new Set([...TRUSTED_BY_DEFAULT, 'hermes', 'openclaw', ...Object.keys(c.agentAccess ?? {})])];
+        if (!agent) {
+          env.out('What each agent may read (everyday records always; sensitive categories as set):\n');
+          for (const a of known) { const x = accessOf(c, a), b = blockedFor(x); env.out(`  ${a.padEnd(15)} ${x.preset === 'all' ? 'everything' : x.preset === 'everyday' ? 'everyday only' : `custom: ${CATEGORIES.filter(k => !b.has(k)).join(', ') || 'no sensitive category'}`}${c.agentAccess?.[a] ? '' : ' (default)'}\n`); }
+          env.out(`Categories: ${CATEGORIES.join(', ')}\n`);
+          return 0;
+        }
+        if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(agent) || !['all', 'everyday', 'custom', 'default'].includes(preset ?? '')) throw new Error('usage: access [<agent> all|everyday|default|custom --allow <categories>]');
+        const allow = ai >= 0 ? String(rest[ai + 1] ?? '').split(',').map(s => s.trim()).filter(Boolean) : [];
+        const bad = allow.filter(a => !(CATEGORIES as readonly string[]).includes(a));
+        if (bad.length) throw new Error(`unknown categories: ${bad.join(', ')} (known: ${CATEGORIES.join(', ')})`);
+        c.agentAccess = { ...(c.agentAccess ?? {}) };
+        if (preset === 'default') delete c.agentAccess[agent];
+        else c.agentAccess[agent] = preset === 'custom' ? { preset: 'custom', allow: allow as Category[] } : { preset: preset as Preset };
+        save(env, c);
+        env.out(`${agent}: ${preset}${preset === 'custom' ? ` (${allow.join(', ') || 'no sensitive category'})` : ''}. It applies when that agent next starts the memory.\n`);
+        return 0;
       }
       case 'backup-to': {
         const c = load(env);
@@ -664,6 +707,10 @@ export async function main(argv: string[], env: Env): Promise<number> {
           change: (lid, ch) => store.changeProfileLine(lid, ch, env.now()),
           recoveryCode: () => (c.recoverySavedAt || !backupKey ? null : toRecoveryCode(backupKey)),
           recoverySaved: () => { c.recoverySavedAt = env.now().toISOString(); save(env, c); },
+          access: {
+            agents: () => agentsForPage(env.home, c).map(id => ({ id, name: AGENT_NAMES[id] ?? id, access: accessOf(c, id) })),
+            set: (id, a) => { c.agentAccess = { ...(c.agentAccess ?? {}), [id]: a }; save(env, c); },
+          },
         };
         const page = await (env.startProfilePage ?? startProfilePage)(view);
         // the link holds the page's secret: owner-only, and removed when the page closes (security review, 30 Nov 2026)

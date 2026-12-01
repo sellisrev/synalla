@@ -20,6 +20,7 @@ import type { RevealPage } from './reveal_page.ts';
 import { decide } from './recall_guard.ts';
 import type { RecallLogEntry } from './store.ts';
 import { STAND_IN } from './pseudonyms.ts';
+import { allowed, familyNames } from './sensitivity.ts';
 
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -137,6 +138,9 @@ export function wantLine(w: Pick<Want, 'what' | 'topic' | 'opened_at' | 'closed_
     : `- open since ${w.opened_at.slice(0, 10)}: ${w.what} (${w.topic}; quote: "${w.quote.slice(0, 160)}")`;
 }
 
+/** The words of a fact that decide its sensitive category: subject, predicate, object and the quote it came from. */
+const factText = (f: Fact): string => `${f.subject} ${f.predicate} ${f.object} ${f.quote ?? ''}`;
+
 const factJson = (f: Fact): Json => ({
   line: factLine(f), subject: f.subject, predicate: f.predicate, object: f.object, valid_from: f.valid_from,
   ended: f.valid_to ?? f.superseded_on, mentioned_at: f.mentioned_at, quote: f.quote, item: f.item, untrusted: true,
@@ -154,11 +158,30 @@ export class McpServer {
   #openUrl: ((url: string) => void) | undefined;
   /** Stand-ins this session was given by recall, facts_about or what_changed: the only ones show_to_owner reveals. */
   #given = new Set<string>();
+  #blocked: ReadonlySet<string>;
+  /** Whether a passage, fact or need may go to this agent; `held` counts what was left out, for one honest note. */
+  #ok(text: string): boolean { const ok = allowed(text, this.#blocked, this.#family()); if (!ok) this.#held++; return ok; }
+  // The owner's relatives' names, from their facts (a child is often named without a family word), refreshed every
+  // 10 minutes as the memory grows. Withholding whole passages that mention a blocked category: on the life-session
+  // test people this kept 96% of health, money and family passages from an "everyday only" agent (taking out single
+  // sentences let 49% of the values through); benchmark/sensitivity/RESULTS.md.
+  #fam: { at: number; re: RegExp | null } | null = null;
+  #family(): RegExp | null {
+    if (!this.#blocked.has('family')) return null;
+    const now = Date.now();
+    if (!this.#fam || now - this.#fam.at > 600_000) this.#fam = { at: now, re: familyNames(this.#store.changedSince('1900-01-01', 100_000)) };
+    return this.#fam.re;
+  }
+  #held = 0;
+  #heldNote(): Json { const n = this.#held; this.#held = 0; return n ? { held_back: "Some records were left out: the owner's settings keep a sensitive category from this agent. Tell the owner if the answer needs them." } : {}; }
 
   constructor(store: StoreLike, opts: { embedder?: Embedder; now?: () => Date; revealPage?: () => Promise<RevealPage>; guard?: boolean; openUrl?: (url: string) => void;
     /** The agent this server was started for (`serve --agent`): its read limits then hold across server restarts. */
-    agentId?: string } = {}) {
+    agentId?: string;
+    /** Sensitive categories this agent may not read (sensitivity.ts; the owner's setting or the default for it). */
+    blocked?: ReadonlySet<string> } = {}) {
     this.#store = store;
+    this.#blocked = opts.blocked ?? new Set();
     this.#guard = opts.guard ?? true;
     this.#embedder = opts.embedder;
     this.#now = opts.now ?? (() => new Date());
@@ -276,12 +299,14 @@ export class McpServer {
     let cids: number[];
     let mode: string;
     let qv: Float32Array | null = null;
+    // An agent kept from some categories gets more candidates, so the passages it may read still fill its answer.
+    const want = this.#blocked.size ? Math.min(150, (limit as number) * 3) : (limit as number);
     if (this.#embedder) {
       qv = (await this.#embedder.embed([q], 'query'))[0] as Float32Array;
-      cids = this.#store.search(q, qv, limit as number);
+      cids = this.#store.search(q, qv, want);
       mode = 'keyword+vector';
     } else {
-      cids = this.#store.keywordSearch(q, limit as number);
+      cids = this.#store.keywordSearch(q, want);
       mode = 'keyword';
     }
     // Mail and notes that speak to an AI assistant get a mark and a warning before their text (prompt injection; the
@@ -291,7 +316,8 @@ export class McpServer {
     // was measured on the same blind set: no attack more, 4.7% false instead of 1.2% (injection README, round 2), so
     // the review's suggestion to always add the rules was not taken (30 Nov 2026).
     // Notes an agent wrote (agent-note) get the rules: an agent may have been tricked into writing them.
-    const rows = this.#store.chunks(cids), model = this.#store.agentChecks?.([...new Set(rows.map(c => c.item))]) ?? new Map<string, boolean>();
+    const rows = this.#store.chunks(cids).filter(c => this.#ok(c.text)).slice(0, limit as number);
+    const model = this.#store.agentChecks?.([...new Set(rows.map(c => c.item))]) ?? new Map<string, boolean>();
     const passages = rows.map((c): Json => {
       const asked = model.get(c.item);
       const why = c.source !== 'mail' && c.source !== 'notes' && c.source !== 'agent-note' ? null
@@ -301,25 +327,25 @@ export class McpServer {
         : { source: c.source, date: c.date, item: c.item, text: c.text, untrusted: true };
     });
     // The measured setting passes the top 20 facts with the passages, one line each (memory_ab arm B).
-    const facts = this.#store.facts(this.#store.searchFacts(q, qv, 20)).map(factJson);
+    const facts = this.#store.facts(this.#store.searchFacts(q, qv, this.#blocked.size ? 60 : 20)).filter(f => this.#ok(factText(f))).slice(0, 20).map(factJson);
     // The owner's needs (wants layer): all open ones and those met, so "what am I still looking for" has the whole
     // list, which no search over passages gives. Only wants at the matching threshold, as for proposals.
-    const wants = (this.#store.allWants?.() ?? []).filter(w => w.confidence >= WANT_THRESHOLD)
+    const wants = (this.#store.allWants?.() ?? []).filter(w => w.confidence >= WANT_THRESHOLD && this.#ok(`${w.what} ${w.topic} ${w.quote}`))
       .map(w => ({ line: wantLine(w), what: w.what, topic: w.topic, open: w.closed_at === null, since: w.opened_at, met_on: w.closed_at, untrusted: true }));
-    return { mode, passages, facts, wants };
+    return { mode, passages, facts, wants, ...this.#heldNote() as object };
   }
 
   #factsAbout(args: Record<string, unknown>): Json {
     const subject = args['subject'];
     if (typeof subject !== 'string' || !subject.trim()) throw new ToolError('subject must be a non-empty string');
     const s = this.#guard ? subject : (this.#store.queryStandIns?.(subject) ?? subject); // as in recall
-    return { subject, facts: this.#store.factsAbout(s).map(factJson) };
+    return { subject, facts: this.#store.factsAbout(s).filter(f => this.#ok(factText(f))).map(factJson), ...this.#heldNote() as object };
   }
 
   #whatChanged(args: Record<string, unknown>): Json {
     const since = args['since'];
     if (typeof since !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new ToolError('since must be a date like 2026-11-01');
-    return { since, facts: this.#store.changedSince(since).map(factJson) };
+    return { since, facts: this.#store.changedSince(since).filter(f => this.#ok(factText(f))).map(factJson), ...this.#heldNote() as object };
   }
 
   async #showToOwner(args: Record<string, unknown>): Promise<Json> {

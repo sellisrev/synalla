@@ -42,9 +42,14 @@ protection ends. Every claim names the test or the code that backs it.
 - **The agent's own model** sees what it is given. Synalla cannot see or control what an agent does with records
   after it has them, beyond the marks, stand-ins and limits above.
 - **A readable export** (`export --plain`) is not encrypted.
-- **One memory for every agent.** Every connected agent can read every record; there is no per-agent scope yet. Agents
-  connected by `connect` keep their read limits across restarts of the memory server (`serve --agent`); one set up by
-  hand without it gets its per-session limit back on a restart (the 3,000-a-day limit across agents always holds).
+- **Which records each agent may read** is decided by words and relatives' names, not by understanding: "everyday
+  records only" (the default for Hermes and OpenClaw) kept 96.5% of health, money and family passages away on synthetic
+  test people, one category alone 63-84% (`benchmark/sensitivity/RESULTS.md`). Agents connected by `connect` keep
+  their setting and read limits across restarts (`serve --agent`); one set up by hand gets "everyday records only" and
+  its per-session limit back on a restart (the 3,000-a-day limit across agents always holds).
+- **Code scanners** (1 Dec 2026): Semgrep and CodeQL found three regular expressions that slowed to seconds on hostile
+  input and an unpinned AES-GCM tag length; all fixed, with a timing test. Their other findings were by design (backups
+  uploaded, pinned downloads written to disk) or low risk on a single-user computer (file checks racing with reads).
 - **No outside audit yet.** The code has had internal adversarial reviews only (the latest on 30 Nov 2026). An
   application for a free audit by an independent team is planned.
 
@@ -59,7 +64,6 @@ command its file named; look-alike characters hiding an address to an AI. Still 
 - Changing the backup key does not change the store key, so an old recovery code plus an old manifest copy would still open new backups. No command changes keys yet (a recovery keeps the same key); the rotation that comes with key escrow must change the store key too.
 - The passphrase advice for
   machines without a keychain puts it in agent config files.
-- Per-agent scopes (which records each agent may read) are not there yet: every connected agent reads every record.
 
 Also fixed the same evening: the first-run page refusing posts from sandboxed frames on other sites and removing its
 saved link when it closes; the OpenClaw importer accepting only plain archive names and at most 64 MB unpacked; the

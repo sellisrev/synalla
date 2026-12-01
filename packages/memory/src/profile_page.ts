@@ -10,6 +10,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { looseEnd, workDetail } from './profile.ts';
+import { CATEGORIES, CATEGORY_NAMES, type AgentAccess, type Category, type Preset } from './sensitivity.ts';
 
 export interface ProfileView {
   owner(): string;
@@ -20,6 +21,22 @@ export interface ProfileView {
   /** The recovery code while the owner has not confirmed saving it, else null. */
   recoveryCode(): string | null;
   recoverySaved(): void;
+  /** What each agent may read (sensitivity.ts): a preset in two clicks, categories one by one for those who want. */
+  access?: { agents(): { id: string; name: string; access: AgentAccess }[]; set(id: string, a: AgentAccess): void };
+}
+
+const PRESET_WORDS: Record<Preset, string> = { all: 'Everything', everyday: 'Everyday records only', custom: 'Everyday records, plus the categories ticked below' };
+function accessSection(v: ProfileView, base: string): string {
+  const agents = v.access?.agents() ?? [];
+  if (!agents.length) return '';
+  const row = (a: (typeof agents)[number]) => {
+    const allowed = new Set(a.access.preset === 'all' ? CATEGORIES : a.access.preset === 'custom' ? (a.access.allow ?? []) : []);
+    return `<li><form method="post" action="${base}/access/${esc(a.id)}"><p class="line">${esc(a.name)}</p>
+<div class="acts">${(['all', 'everyday', 'custom'] as Preset[]).map(p => `<label><input type="radio" name="preset" value="${p}"${a.access.preset === p ? ' checked' : ''}> ${PRESET_WORDS[p]}</label>`).join(' ')}</div>
+<details><summary>Choose categories</summary><div class="acts">${CATEGORIES.map(c => `<label><input type="checkbox" name="allow" value="${c}"${allowed.has(c) ? ' checked' : ''}> ${esc(CATEGORY_NAMES[c])}</label>`).join(' ')}</div></details>
+<div class="acts"><button>Save</button></div></form></li>`;
+  };
+  return `<h2>What each agent can see</h2><p class="note">Every agent sees your everyday records. Health, money, family, love life, beliefs and legal matters go only to the agents you allow. Agents that can be reached from public chats start with everyday records only. Synalla spots these topics by their words and by your relatives' names: in tests, "everyday records only" kept 96 in 100 such passages away; keeping back a single topic catches about 60 to 85 in 100.</p><ul>${agents.map(row).join('\n')}</ul>`;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -65,6 +82,7 @@ ${rec}
 <form method="post" action="${base}/name" class="who"><label for="owner">Your name, as your records use it:</label><input id="owner" name="name" value="${esc(v.owner())}" maxlength="80"><button>Save</button></form>
 <p class="note">${esc(status)}</p>
 ${items}
+${accessSection(v, base)}
 </main></body></html>`;
 }
 
@@ -98,6 +116,13 @@ export async function startProfilePage(v: ProfileView): Promise<{ url: string; c
       if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : m[1] === 'done' ? { done: true } : { correction: f.get('text') ?? '' });
       else if (rest === '/name') { const n = (f.get('name') ?? '').trim(); if (n) v.setOwner(n.slice(0, 80)); }
       else if (rest === '/recovery-saved') v.recoverySaved();
+      else if (/^\/access\/[a-z0-9][a-z0-9-]{0,39}$/.test(rest) && v.access) {
+        const p = f.get('preset'), allow = f.getAll('allow').filter(c => (CATEGORIES as readonly string[]).includes(c)) as Category[];
+        // the choice decides; the boxes count only under the third choice (boxes ticked by an earlier "everything" must
+        // not keep everything when the owner switches to everyday records only)
+        const preset: Preset = p === 'custom' ? 'custom' : p === 'all' ? 'all' : 'everyday';
+        v.access.set(rest.slice('/access/'.length), preset === 'custom' ? { preset, allow } : { preset });
+      }
       res.writeHead(303, { ...head, location: base }).end();
     }).catch(() => { res.writeHead(400, head).end(); });
   });

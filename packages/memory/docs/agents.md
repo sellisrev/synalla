@@ -72,6 +72,33 @@ checks and sessions fed by a mail or webhook hook are left out.
 
 None of these tools sends anything to other people or services.
 
+## What each agent may read
+
+Every agent sees everyday records. Six sensitive categories (health, money, family, love and intimate life; religion,
+politics and unions; legal matters) go only to the agents the owner allows. Nothing is asked at install:
+
+| Agent | Default |
+|---|---|
+| Claude Code, Claude Desktop, Codex, OpenCode, pi | everything |
+| Hermes Agent, OpenClaw (can be reached from public chats), and any agent set up by hand | everyday records only |
+
+The owner changes it in two clicks on the first-run page ("What each agent can see": everything, everyday records
+only, or chosen categories), or with `synalla-memory access`:
+
+```
+synalla-memory access                                  # list
+synalla-memory access hermes all                       # everything
+synalla-memory access openclaw custom --allow family,health
+synalla-memory access hermes default
+```
+
+It applies when the agent next starts the memory (`serve --agent <name>`, which `connect` sets). A passage that
+mentions a blocked category is withheld whole, and facts and needs one by one; the agent is told that something was left
+out, not what. Categories are found by their words and by the names of the owner's relatives taken from the owner's own
+facts, so it is best effort: on synthetic test people, "everyday records only" kept 96.5% of health, money and family
+passages away; one category alone, 63-84% (`benchmark/sensitivity/RESULTS.md`). An agent the owner does not trust at
+all should not be connected.
+
 ## Stand-ins and the skill
 
 Private values reach the agent as stand-ins (`⟦IBAN 2⟧`, `⟦card number 1⟧`, `⟦Wi-Fi password 1⟧`). The server tells
