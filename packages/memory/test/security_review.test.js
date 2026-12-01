@@ -185,3 +185,19 @@ test('scrubbing stays fast on hostile runs of tabs, spaces and dashes (CodeQL po
   assert.equal(trimRuns('  "abc", ', /["\s]/, /["\s,]/), 'abc');
   assert.equal(trimRuns('---', /-/, /-/), '');
 });
+
+test('the passphrase can come from a file only its owner reads, so agent configs hold a path, not the secret', async () => {
+  const { envPassphrase } = await import('../src/keychain.ts');
+  const { mkdtempSync, writeFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const f = join(mkdtempSync(join(tmpdir(), 'synalla-pass-')), 'pass');
+  writeFileSync(f, 'correct horse battery\n');
+  chmodSync(f, 0o600);
+  assert.equal(envPassphrase({ SYNALLA_MEMORY_PASSPHRASE_FILE: f, SYNALLA_MEMORY_PASSPHRASE: 'other' }, process.platform), 'correct horse battery');
+  assert.equal(envPassphrase({ SYNALLA_MEMORY_PASSPHRASE: 'from env' }, 'linux'), 'from env');
+  if (process.platform !== 'win32') {
+    chmodSync(f, 0o644);
+    assert.throws(() => envPassphrase({ SYNALLA_MEMORY_PASSPHRASE_FILE: f }, 'linux'), /chmod 600/);
+  }
+});

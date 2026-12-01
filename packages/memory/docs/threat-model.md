@@ -62,8 +62,6 @@ the blind set, that marks no attack more and raises false marks from 1.2% to 4.7
 feeding facts; `disconnect` running any
 command its file named; look-alike characters hiding an address to an AI. Still open, in order:
 - Changing the backup key does not change the store key, so an old recovery code plus an old manifest copy would still open new backups. No command changes keys yet (a recovery keeps the same key); the rotation that comes with key escrow must change the store key too.
-- The passphrase advice for
-  machines without a keychain puts it in agent config files.
 
 Also fixed the same evening: the first-run page refusing posts from sandboxed frames on other sites and removing its
 saved link when it closes; the OpenClaw importer accepting only plain archive names and at most 64 MB unpacked; the

@@ -125,7 +125,22 @@ export function systemKeychain(platform: NodeJS.Platform = process.platform, r: 
   opts: { dir?: string; passphrase?: () => string | undefined; windowsDir?: string } = {}): Keychain {
   if (platform === 'darwin') return macKeychain(r);
   if (platform === 'win32') return opts.windowsDir ? windowsDpapi(r, opts.windowsDir) : windowsDpapi(r);
-  return linuxKeychain(opts.dir ?? join(homedir(), '.synalla', 'memory', 'keys'), opts.passphrase ?? (() => process.env['SYNALLA_MEMORY_PASSPHRASE']), r);
+  return linuxKeychain(opts.dir ?? join(homedir(), '.synalla', 'memory', 'keys'), opts.passphrase ?? (() => envPassphrase()), r);
+}
+
+/**
+ * The passphrase for machines without a keychain: from the file named by SYNALLA_MEMORY_PASSPHRASE_FILE (so agent
+ * config files hold a path, not the secret; security review 30 Nov 2026), else SYNALLA_MEMORY_PASSPHRASE. Like ssh
+ * keys, a file that others on the machine can read is refused.
+ */
+export function envPassphrase(env: Record<string, string | undefined> = process.env, platform: NodeJS.Platform = process.platform): string | undefined {
+  const f = env['SYNALLA_MEMORY_PASSPHRASE_FILE'];
+  if (f) {
+    const fs = require('node:fs') as typeof import('node:fs');
+    if (platform !== 'win32' && (fs.statSync(f).mode & 0o077) !== 0) throw new Error(`${f} can be read by others on this machine: run chmod 600 on it`);
+    return fs.readFileSync(f, 'utf8').replace(/\r?\n$/, '');
+  }
+  return env['SYNALLA_MEMORY_PASSPHRASE'];
 }
 
 const PMAGIC = Buffer.from('SMK1');
@@ -142,7 +157,7 @@ export function passphraseKeychain(dir: string, passphrase: () => string | undef
   const file = (name: string) => join(dir, `${name}.key`);
   const pass = () => {
     const p = passphrase();
-    if (!p || p.length < 12) throw new Error('no usable keychain here: set SYNALLA_MEMORY_PASSPHRASE (at least 12 characters) to keep the keys in passphrase-protected files');
+    if (!p || p.length < 12) throw new Error('no usable keychain here: set SYNALLA_MEMORY_PASSPHRASE_FILE to a file holding a passphrase of at least 12 characters (or SYNALLA_MEMORY_PASSPHRASE) to keep the keys in passphrase-protected files');
     return p;
   };
   const kdf = (p: string, salt: Buffer) => scryptSync(p, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });

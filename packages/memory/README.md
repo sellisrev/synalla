@@ -29,8 +29,8 @@ Status: early work, not released. Node 22.18 or later.
   model file are downloaded on first use and checked against published checksums. On Linux it needs the system library
   libgomp (`sudo apt install libgomp1` on Debian and Ubuntu; most desktops already have it).
 - **Keeps the store encrypted** (SQLCipher) with its key in your system's keychain (macOS Keychain, the Linux Secret
-  Service, Windows DPAPI). On a machine with no keychain (a Linux server, WSL, a container), set
-  `SYNALLA_MEMORY_PASSPHRASE` and the keys are kept in files sealed with that passphrase.
+  Service, Windows DPAPI). On a machine with no keychain (a Linux server, WSL, a container), put a passphrase in a
+  file only you can read and set `SYNALLA_MEMORY_PASSPHRASE_FILE` to its path; the keys are kept in files sealed with it.
 - **Backs up** to a sync folder (iCloud Drive, Google Drive, OneDrive, Dropbox and others) or over WebDAV (Koofr,
   Nextcloud, a NAS). Backups are encrypted and incremental. Restoring on a new machine needs the recovery code shown
   once at setup.

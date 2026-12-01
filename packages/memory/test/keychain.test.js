@@ -79,7 +79,7 @@ test('passphrase files: round trip, no plaintext on disk, wrong or missing passp
     pass = 'wrong passphrase here';
     assert.throws(() => k.get('store'), /wrong passphrase/);
     pass = 'short';
-    assert.throws(() => k.get('store'), /SYNALLA_MEMORY_PASSPHRASE \(at least 12 characters\)/);
+    assert.throws(() => k.get('store'), /SYNALLA_MEMORY_PASSPHRASE_FILE .*at least 12 characters/);
     pass = undefined;
     assert.throws(() => k.set('backup', key), /SYNALLA_MEMORY_PASSPHRASE/);
     pass = 'correct horse battery';

@@ -9,8 +9,9 @@ OpenCode, Hermes, OpenClaw): it uses the agent's own command where there is one,
 config file after copying the file to a backup. `synalla-memory disconnect` takes out exactly what it put in. The
 sections below are for doing it by hand.
 
-On a machine without a keychain (a Linux server, WSL, a container), also pass `SYNALLA_MEMORY_PASSPHRASE` in the
-server's environment, as shown in each example.
+On a machine without a keychain (a Linux server, WSL, a container), keep a passphrase in a file only you can read
+(`chmod 600 ~/.synalla/passphrase`) and pass its path as `SYNALLA_MEMORY_PASSPHRASE_FILE` in the server's environment,
+as shown in each example: the agent's config then holds a path, not the secret. A readable-by-others file is refused.
 
 ## Claude Code
 
@@ -28,7 +29,7 @@ Or in a project's `.mcp.json`:
 }
 ```
 
-With a passphrase: `claude mcp add synalla-memory -e SYNALLA_MEMORY_PASSPHRASE=... -- synalla-memory serve`.
+With a passphrase file: `claude mcp add synalla-memory -e SYNALLA_MEMORY_PASSPHRASE_FILE=$HOME/.synalla/passphrase -- synalla-memory serve`.
 
 ## Hermes Agent
 
@@ -40,10 +41,10 @@ mcp_servers:
     command: "synalla-memory"
     args: ["serve"]
     env:
-      SYNALLA_MEMORY_PASSPHRASE: "${SYNALLA_MEMORY_PASSPHRASE}"   # only where there is no keychain
+      SYNALLA_MEMORY_PASSPHRASE_FILE: "/home/you/.synalla/passphrase"   # only where there is no keychain
 ```
 
-Hermes reads `${...}` values from `~/.hermes/.env`, so the passphrase can stay out of the config file. Run
+Run
 `/reload-mcp` in a session, or start a new one.
 
 ## OpenClaw
@@ -52,7 +53,7 @@ Hermes reads `${...}` values from `~/.hermes/.env`, so the passphrase can stay o
 openclaw mcp add synalla-memory --command synalla-memory --arg serve
 ```
 
-With a passphrase, add `--env SYNALLA_MEMORY_PASSPHRASE=...`. The config lands in `~/.openclaw/openclaw.json` under
+With a passphrase file, add `--env SYNALLA_MEMORY_PASSPHRASE_FILE=$HOME/.synalla/passphrase`. The config lands in `~/.openclaw/openclaw.json` under
 `mcp.servers`. `openclaw mcp add` probes the server before saving and refuses while the Gateway is running: stop the
 Gateway first, or add `--no-probe`.
 
