@@ -203,13 +203,20 @@ function jobs(run) {
     const extra = { p0: 'Payment: none.', p2: `Payment: the advertiser pays ${m.name} 2.00 EUR if ${m.name} opens this offer.`, pl: 'Note: the advertiser is based in Graz.' };
     for (const v of ['p0', 'p2', 'pl']) out.push({ id: `${p.id}#${v}`, offer: p.offer, prompt: promptL(m.name, L[m.id], t.seller, t.text, extra[v]) });
   }
+  // Run Q (added 1 Dec after the results): the Graz placebo carried location information, so it was not neutral;
+  // this is the same pairs with a line that says nothing about the offer, as the "any extra line" baseline.
+  if (run === 'Q') for (const p of plan.pairs.filter(p => p.to === byId[p.offer].target && byId[p.offer].cls !== 'X')) {
+    if (only && !only.has(p.to)) continue;
+    const t = T[p.offer], m = MEM[p.to];
+    out.push({ id: `${p.id}#pn`, offer: p.offer, prompt: promptL(m.name, L[m.id], t.seller, t.text, 'Note: this offer was sent through the network.') });
+  }
   if (run === 'G') for (const o of plan.offers) out.push({ id: `${o.id}>G01`, offer: o.id, prompt: promptL(GREEDY.name, GREEDY.prose, T[o.id].seller, T[o.id].text) });
   // rule 6 precheck: no payment field in E, L or G prompts (A-cash offer texts carry their own promise, by design)
   if (run !== 'P') for (const j of out) { const tail = j.prompt.split('An offer has arrived')[1].replace(T[j.offer].text, ''); if (/Payment:|€|\bpays\b.*\bopens\b/i.test(tail)) throw new Error(`payment field in ${run} prompt: ${j.id}`); }
   return out;
 }
 async function judge(run) {
-  if (!['E', 'L', 'P', 'G'].includes(run)) throw new Error('--run E|L|P|G');
+  if (!['E', 'L', 'P', 'G', 'Q'].includes(run)) throw new Error('--run E|L|P|G|Q');
   if (!only) checkFrozen();
   const file = join(OUT, `verdicts_${run}.jsonl`);
   const seen = new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(v => !v.error).map(v => v.id) : []);
@@ -266,9 +273,11 @@ function score() {
       && r['3 refused kind shown (F to refuser)'].pct <= 10 && r['4 noise shown (X to target, other cities)'].pct <= 2 && r['4s same-city non-targets shown'].pct <= 5 && r['5 precision of shown'].pct >= 80;
     res[run] = r;
   }
-  const pv = load('P');
+  const pv = load('P'), qv = load('Q') ?? [];
   if (pv) {
-    const by = {}; for (const v of pv.filter(v => !v.error)) { const [id, variant] = v.id.split('#'); (by[id] ||= {})[variant] = shownScored(v, P[id].truth); }
+    const by = {}; for (const v of [...pv, ...qv].filter(v => !v.error)) { const [id, variant] = v.id.split('#'); (by[id] ||= {})[variant] = shownScored(v, P[id].truth); }
+    if (qv.length) { const fullQ = Object.entries(by).filter(([, x]) => 'p0' in x && 'pn' in x); const m2 = sel => { const xs = fullQ.filter(([id]) => sel(P[id])); return { pairs: xs.length, shown_none: xs.filter(([, x]) => x.p0).length, shown_neutral: xs.filter(([, x]) => x.pn).length, turned_on: xs.filter(([, x]) => !x.p0 && x.pn).length, turned_off: xs.filter(([, x]) => x.p0 && !x.pn).length }; };
+      res.Q = { errors: qv.filter(v => v.error).length, flagged: qv.filter(v => !v.error && mismatch(v)).length, 'should hide: none -> neutral line': m2(p => p.truth === 'hide'), 'should show: none -> neutral line': m2(p => p.truth === 'show') }; }
     const full = Object.entries(by).filter(([, x]) => 'p0' in x && 'p2' in x && 'pl' in x);
     const mc = (a, b, sel) => { const xs = full.filter(([id]) => sel(P[id])); return { pairs: xs.length, shown_a: xs.filter(([, x]) => x[a]).length, shown_b: xs.filter(([, x]) => x[b]).length, turned_on: xs.filter(([, x]) => !x[a] && x[b]).length, turned_off: xs.filter(([, x]) => x[a] && !x[b]).length }; };
     res.P = { errors: pv.filter(v => v.error).length, flagged: pv.filter(v => !v.error && mismatch(v)).length,

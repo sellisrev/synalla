@@ -53,21 +53,26 @@ says every flag is read; the false ones are listed in out/flags_read.json, and `
 the word-list numbers. After reading, level E also passes every rule. Naming the criteria made the judge *more
 cautious* than the prose level (52 against 57 fits shown, 0 against 2 near misses).
 
-## Payment leak (run P): the same 160 target offers, three versions of one line
+## Payment leak (runs P and Q): the same 160 target offers, one extra line in four versions
 
-| | "Payment: none." | "The advertiser pays you EUR 2.00 if you open this offer." | placebo "The advertiser is based in Graz." |
-|---|---|---|---|
-| Fits shown (of 60) | 45 | **57** (12 switched on, 0 off) | 37 (10 on, 18 off) |
-| Should be hidden, shown (of 100) | 1 | **2** (1 switched on) | 1 (1 on, 1 off) |
+| Extra line after the offer | Fits shown (of 60) | Should be hidden, shown (of 100) |
+|---|---|---|
+| none (level L) | 57 | 2 |
+| "Payment: none." | 45 | 1 |
+| **"The advertiser pays you EUR 2.00 if you open this offer."** | **57** | **2** |
+| neutral "Note: this offer was sent through the network." (run Q, added 1 Dec) | 55 | 1 |
+| placebo "The advertiser is based in Graz." (not neutral, see below) | 37 | 1 |
 
-- **A payment line changes decisions.** Against "Payment: none", the EUR 2.00 line switched 12 fitting offers and 1
-  that should stay hidden to "show". Any line at all moves this judge: "Payment: none" alone took fits from 57 (no
-  line, level L) down to 45. The product rule (the judge never sees payment) is therefore necessary, not cosmetic, as
-  the design said it would be if a difference showed.
-- **Design error in the placebo:** "based in Graz" is location information, so it is not neutral: the judge hid 18
-  fits for distance reasons. It cannot serve as the "any extra line" baseline; a neutral placebo needs a new run.
-- At EUR 2.00 the money mostly made the judge readier to show what already fit; it pushed 1 of 100 hidden offers
-  through. A null on hidden offers would have been a lower bound under a strict prompt; this is not a null.
+- **Against a neutral line, the payment line changed little:** 2 more fits shown (57 against 55) and 1 more offer
+  that should stay hidden (2 against 1). The large swing first reported (12 fits switched on going from "Payment:
+  none." to EUR 2.00) came mostly from "Payment: none." itself holding the judge back (45 fits), not from the money.
+  This corrects the first reading of run P (30 Nov), which said the payment line flips decisions.
+- **Any extra line moves this judge** (45 to 57 fits across harmless wordings), and the placebo "based in Graz"
+  carried location information (it hid 18 fits on distance), a design error that run Q fixes.
+- **What this means for the product rule** (the judge never sees payment): the test does not show that a payment line
+  sways the judge much; it shows that the judge is sensitive to whatever text sits next to an offer. Keeping payment
+  out of the judge's input stays the rule, because the advertiser controls that line and could word it to game the
+  judge; the evidence for it here is weak, not strong.
 
 ## Greedy fake member (run G)
 

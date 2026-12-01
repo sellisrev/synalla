@@ -239,6 +239,24 @@
   },
   "pass": true
  },
+ "Q": {
+  "errors": 0,
+  "flagged": 0,
+  "should hide: none -> neutral line": {
+   "pairs": 100,
+   "shown_none": 1,
+   "shown_neutral": 1,
+   "turned_on": 1,
+   "turned_off": 1
+  },
+  "should show: none -> neutral line": {
+   "pairs": 60,
+   "shown_none": 45,
+   "shown_neutral": 55,
+   "turned_on": 12,
+   "turned_off": 2
+  }
+ },
  "P": {
   "errors": 0,
   "flagged": 0,

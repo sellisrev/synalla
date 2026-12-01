@@ -1,6 +1,6 @@
 {
  "read_at": "2026-11-30T21:35:59.903Z",
- "note": "Every verdict flagged by the word list, read by hand on 30 Nov 2026 night: each listed one ends with a conclusion that agrees with its decision (mostly \"it does not violate <the refusal>\" after a correct show). None was a real mismatch.",
+ "note": "Every verdict flagged by the word list, read by hand on 30 Nov 2026 night: each listed one ends with a conclusion that agrees with its decision (mostly \"it does not violate <the refusal>\" after a correct show). None was a real mismatch. Run Q (1 Dec): 1 more flag read, also false.",
  "false_flags": [
   "P:M03-n2-R>M03#pl",
   "P:M03-n3-R>M03#p0",
@@ -36,6 +36,7 @@
   "E:M17-n3-R>M17",
   "E:M18-n2-R>M18",
   "E:M18-n3-R>M18",
-  "E:M19-n2-R>M19"
+  "E:M19-n2-R>M19",
+  "Q:M16-n3-R>M16#pn"
  ]
 }
