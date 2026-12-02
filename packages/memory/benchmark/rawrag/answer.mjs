@@ -47,7 +47,7 @@ for (const p of [...new Set(qs.map(q => q.person))]) {
         return res.json();
       });
       const text = (body.choices?.[0]?.message?.content ?? '').trim();
-      if (!text || text.includes('????????')) throw new Error(`empty or garbage output on ${q.id}`);
+      if (text.includes('????????')) throw new Error(`garbage output on ${q.id}`); // an empty answer (thinking used all 8,000 tokens) is kept, as in the published runs
       const row = { id: q.id, arm: ARM, answer: text, passages: passages.map(x => x.item), chars: passages.reduce((s, x) => s + x.text.length, 0),
         seconds: Math.round((Date.now() - t0) / 100) / 10, usage: body.usage ?? {} };
       appendFileSync(OUT, JSON.stringify(row) + '\n');

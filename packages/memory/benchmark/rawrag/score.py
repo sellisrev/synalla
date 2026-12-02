@@ -12,7 +12,7 @@ arg = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else None
 qs = {q['id']: q for q in json.load(open(qfile, encoding='utf-8'))}
 key = json.load(open(run / 'grading_key.json', encoding='utf-8'))
 graders = [json.load(open(run / f, encoding='utf-8')) for f in ('grades_claude.json', 'grades_local_fast.json')]
-excl = set(open(arg('--exclude'), encoding='utf-8').read().split()) if arg('--exclude') else set()
+excl = set(open(arg('--exclude'), encoding='utf-8').read().replace(',', ' ').split()) if arg('--exclude') else set()
 only = set(arg('--only-people').split(',')) if arg('--only-people') else None
 person = lambda q: q.get('person', q.get('persona'))
 ids = [i for i in key if i not in excl and (only is None or person(qs[i]) in only)]
