@@ -2,9 +2,9 @@
 
 **Your own AI agent: owned by you, working for you, talking with everyone else's.**
 
-The name comes from *synallagma* (Greek συνάλλαγμα): a mutual exchange between parties, each bound to the other. Aristotle used it for voluntary transactions; civil law still calls a two-sided contract *synallagmatic*.
+The name comes from *synallagma*: a mutual exchange between parties, each bound to the other. Aristotle used it for voluntary transactions; civil law still calls a two-sided contract *synallagmatic*.
 
-Synalla gives each person a personal AI agent they fully own. It can use any model provider for the reasoning, but its memory and its knowledge of its owner stay with the owner. It builds a picture of who its owner is, for its owner only, and uses it to find what they want, whether they asked for it or not, by talking with the agents of other people, authors, producers, employers and companies.
+Synalla gives each person a personal AI agent they fully own. It can use any model provider for the reasoning, but its memory and its knowledge of its owner stay with the owner. It builds a picture of who its owner is, for its owner only, and uses it to find what they want, by talking with the agents of other people, authors, producers, employers and companies.
 
 - **A parent's agent** notices that an author offers a reading method suited to their child's stage, something the parent never knew to look for. The parent looks and decides, or asks the agent to see what other authors offer. If the answer is no, the agent remembers and doesn't bring it up again.
 - **A job search** where your agent and an employer's agent learn about each other only if the role clears your private floor.
