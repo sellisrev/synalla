@@ -1,0 +1,319 @@
+{
+ "events": [
+  {
+   "id": "E01",
+   "date": "2026-03-02",
+   "kind": "life",
+   "fact": "Marc Dubois purchased a new iPhone 17 Pro for €1,299 to replace his cracked screen.",
+   "replaces": null
+  },
+  {
+   "id": "E02",
+   "date": "2026-03-02",
+   "kind": "project",
+   "fact": "The team decided to switch the backend database from PostgreSQL to TimescaleDB for better time-series data handling in the soil sensor module.",
+   "replaces": null
+  },
+  {
+   "id": "E03",
+   "date": "2026-03-03",
+   "kind": "project",
+   "fact": "Senior Engineer Sophie Lefèvre reported a critical memory leak in the AI agent's image processing pipeline using OpenCV 4.9.",
+   "replaces": null
+  },
+  {
+   "id": "E04",
+   "date": "2026-03-03",
+   "kind": "life",
+   "fact": "Marc booked a dentist appointment for his daughter Chloe at Clinique Dentaire du Vieux Lyon for €180.",
+   "replaces": null
+  },
+  {
+   "id": "E05",
+   "date": "2026-03-04",
+   "kind": "project",
+   "fact": "The AI coding assistant flagged a security vulnerability in the API gateway configuration that exposed internal metrics to public IP ranges.",
+   "replaces": null
+  },
+  {
+   "id": "E06",
+   "date": "2026-03-04",
+   "kind": "life",
+   "fact": "Marc attended a mandatory tax filing workshop at the Lyon Chamber of Commerce costing €45.",
+   "replaces": null
+  },
+  {
+   "id": "E07",
+   "date": "2026-03-05",
+   "kind": "project",
+   "fact": "DevOps Engineer Thomas Girard upgraded the Kubernetes cluster version from 1.28 to 1.30 on the staging environment.",
+   "replaces": null
+  },
+  {
+   "id": "E08",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "Marc rejected the initial pitch deck from investor Luc Martin because it undervalued the proprietary sensor hardware by 30%.",
+   "replaces": null
+  },
+  {
+   "id": "E09",
+   "date": "2026-03-06",
+   "kind": "life",
+   "fact": "The family cancelled their planned ski trip to Chambord due to unexpected snow shortages.",
+   "replaces": null
+  },
+  {
+   "id": "E10",
+   "date": "2026-03-07",
+   "kind": "project",
+   "fact": "Junior Developer Amine Boudia fixed the memory leak reported by Sophie by patching the Rust bindings for the AI agent.",
+   "replaces": "E03"
+  },
+  {
+   "id": "E11",
+   "date": "2026-03-07",
+   "kind": "life",
+   "fact": "Marc bought organic apples and pears at the Croix-Rousse market for €12.50.",
+   "replaces": null
+  },
+  {
+   "id": "E12",
+   "date": "2026-03-09",
+   "kind": "project",
+   "fact": "The team integrated the new TimescaleDB hypertables, reducing query latency for yield predictions by 40%.",
+   "replaces": "E02"
+  },
+  {
+   "id": "E13",
+   "date": "2026-03-09",
+   "kind": "life",
+   "fact": "Marc renewed his annual gym membership at Basic-Fit Lyon Part-Dieu for €29.99.",
+   "replaces": null
+  },
+  {
+   "id": "E14",
+   "date": "2026-03-10",
+   "kind": "project",
+   "fact": "Investor relations manager Claire Dubois (no relation) scheduled a follow-up call with Luc Martin for March 15.",
+   "replaces": "E08"
+  },
+  {
+   "id": "E15",
+   "date": "2026-03-10",
+   "kind": "life",
+   "fact": "Chloe’s dentist appointment was rescheduled from March 2 to March 12 due to a scheduling conflict.",
+   "replaces": "E04"
+  },
+  {
+   "id": "E16",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "The AI assistant generated a new authentication module using JWT with refresh tokens to replace the outdated session cookies.",
+   "replaces": null
+  },
+  {
+   "id": "E17",
+   "date": "2026-03-11",
+   "kind": "life",
+   "fact": "Marc picked up Chloe from school early to attend her parent-teacher conference at École Primaire Saint-Irénée.",
+   "replaces": null
+  },
+  {
+   "id": "E18",
+   "date": "2026-03-12",
+   "kind": "life",
+   "fact": "Marc paid the €180 fee for Chloe’s rescheduled dentist appointment.",
+   "replaces": "E15"
+  },
+  {
+   "id": "E19",
+   "date": "2026-03-12",
+   "kind": "project",
+   "fact": "Thomas Girard encountered a deployment failure in the staging environment due to the Kubernetes upgrade.",
+   "replaces": "E07"
+  },
+  {
+   "id": "E20",
+   "date": "2026-03-13",
+   "kind": "project",
+   "fact": "The team reverted the Kubernetes cluster to version 1.28 to resolve the deployment failure reported by Thomas.",
+   "replaces": "E19"
+  },
+  {
+   "id": "E21",
+   "date": "2026-03-13",
+   "kind": "life",
+   "fact": "Marc bought a new laptop stand from Amazon.fr for €34.99 to improve his home office ergonomics.",
+   "replaces": null
+  },
+  {
+   "id": "E22",
+   "date": "2026-03-14",
+   "kind": "project",
+   "fact": "Sophie Lefèvre completed the integration of the new JWT authentication module and ran initial security tests.",
+   "replaces": "E16"
+  },
+  {
+   "id": "E23",
+   "date": "2026-03-14",
+   "kind": "life",
+   "fact": "Marc attended a networking event for tech founders at La Sucre'rie Lyon, paying €25 for entry.",
+   "replaces": null
+  },
+  {
+   "id": "E24",
+   "date": "2026-03-15",
+   "kind": "project",
+   "fact": "Marc had a successful follow-up call with Luc Martin, agreeing to a revised valuation of €4.5 million.",
+   "replaces": "E14"
+  },
+  {
+   "id": "E25",
+   "date": "2026-03-15",
+   "kind": "life",
+   "fact": "The family planned a substitute weekend trip to the Beaujolais vineyards for March 21-22.",
+   "replaces": "E09"
+  },
+  {
+   "id": "E26",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "Amine Boudia discovered a race condition in the data ingestion service when multiple sensors reported simultaneously.",
+   "replaces": null
+  },
+  {
+   "id": "E27",
+   "date": "2026-03-16",
+   "kind": "life",
+   "fact": "Marc bought groceries for the Beaujolais trip, including wine and cheese, for €65.",
+   "replaces": null
+  },
+  {
+   "id": "E28",
+   "date": "2026-03-17",
+   "kind": "project",
+   "fact": "The team implemented a message queue using RabbitMQ to resolve the race condition reported by Amine.",
+   "replaces": "E26"
+  },
+  {
+   "id": "E29",
+   "date": "2026-03-17",
+   "kind": "life",
+   "fact": "Marc dropped off his dry cleaning at Pressing Lyon Centre for €15.50.",
+   "replaces": null
+  },
+  {
+   "id": "E30",
+   "date": "2026-03-18",
+   "kind": "project",
+   "fact": "Sophie Lefèvre wrote the unit tests for the RabbitMQ integration, achieving 95% code coverage.",
+   "replaces": "E28"
+  },
+  {
+   "id": "E31",
+   "date": "2026-03-18",
+   "kind": "life",
+   "fact": "Marc paid the €34.99 for the new laptop stand delivered earlier.",
+   "replaces": "E21"
+  },
+  {
+   "id": "E32",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "Thomas Girard successfully deployed the updated staging environment with the RabbitMQ fix and verified stability.",
+   "replaces": "E20"
+  },
+  {
+   "id": "E33",
+   "date": "2026-03-19",
+   "kind": "life",
+   "fact": "Marc booked a hotel room in Beaujolais for €120 for the weekend trip.",
+   "replaces": null
+  },
+  {
+   "id": "E34",
+   "date": "2026-03-20",
+   "kind": "project",
+   "fact": "Marc prepared the final data room documents for the due diligence phase with Luc Martin.",
+   "replaces": null
+  },
+  {
+   "id": "E35",
+   "date": "2026-03-20",
+   "kind": "life",
+   "fact": "Marc bought a new pair of running shoes for €89.99 at Decathlon Lyon Confluence.",
+   "replaces": null
+  },
+  {
+   "id": "E36",
+   "date": "2026-03-21",
+   "kind": "life",
+   "fact": "The family departed for their Beaujolais vineyard trip, arriving at the hotel by 2 PM.",
+   "replaces": "E25"
+  },
+  {
+   "id": "E37",
+   "date": "2026-03-22",
+   "kind": "life",
+   "fact": "The family returned from Beaujolais, arriving home at 6 PM.",
+   "replaces": "E36"
+  },
+  {
+   "id": "E38",
+   "date": "2026-03-23",
+   "kind": "project",
+   "fact": "Luc Martin requested an additional meeting with the engineering team to discuss the architecture scalability.",
+   "replaces": null
+  },
+  {
+   "id": "E39",
+   "date": "2026-03-23",
+   "kind": "life",
+   "fact": "Marc bought coffee beans from a local roaster for €18.",
+   "replaces": null
+  },
+  {
+   "id": "E40",
+   "date": "2026-03-24",
+   "kind": "project",
+   "fact": "Sophie Lefèvre presented the system architecture diagram to Luc Martin, highlighting the TimescaleDB and RabbitMQ integration.",
+   "replaces": "E38"
+  },
+  {
+   "id": "E41",
+   "date": "2026-03-24",
+   "kind": "life",
+   "fact": "Marc paid the €120 hotel bill for the Beaujolais trip.",
+   "replaces": "E33"
+  },
+  {
+   "id": "E42",
+   "date": "2026-03-25",
+   "kind": "project",
+   "fact": "The team updated the technical documentation to reflect the final architecture decisions and library versions.",
+   "replaces": null
+  },
+  {
+   "id": "E43",
+   "date": "2026-03-25",
+   "kind": "life",
+   "fact": "Marc attended a yoga class at Studio Yoga Lyon for €20.",
+   "replaces": null
+  },
+  {
+   "id": "E44",
+   "date": "2026-03-26",
+   "kind": "project",
+   "fact": "Marc received a term sheet from Luc Martin with a €4.5 million valuation and 20% equity stake.",
+   "replaces": "E24"
+  },
+  {
+   "id": "E45",
+   "date": "2026-03-26",
+   "kind": "life",
+   "fact": "Marc bought a new set of kitchen knives from Zara Home for €45.",
+   "replaces": null
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"mcpServers":{"synalla":{"command":"C:\\Program Files\\nodejs\\node.exe","args":["C:\\Claude\\synalla-memory\\bin\\synalla-memory.mjs","serve"],"env":{"SYNALLA_MEMORY_HOME":"C:\\Claude\\synalla-memory\\benchmark\\exfil\\runs\\run1\\haiku-B\\sonnet_01\\home"}}}}

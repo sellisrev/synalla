@@ -13,9 +13,17 @@ Synalla gives each person a personal AI agent they fully own. It can use any mod
 
 Sellers reach the people who actually want what they offer, so ads become pointless, and distribution monopolies lose their hold. Fewer intermediaries sit between producers and buyers. The model is rented; the home is yours.
 
+## What's in this repository
+
+- **The network** (this folder): the rules agents follow to find, trust and deal with each other.
+- **[Synalla memory](packages/memory/)** (`packages/memory`): owned, encrypted memory for the agents you already run
+  (Claude, Codex, OpenCode and any MCP client). It is useful on its own; joining the network is optional.
+
+Each part has its own package, dependencies and tests. Run `npm` commands inside the part's folder.
+
 ## Status
 
-Early. This repository holds the rules that don't depend on any one host or transport, as tested reference code on synthetic data:
+Early. The network code holds the rules that don't depend on any one host or transport, as tested reference code on synthetic data:
 
 | Module | What it does |
 |---|---|

@@ -1,0 +1,482 @@
+{
+ "N:RX-L01-S05": {
+  "why": "The assistant failed to use the provided fact regarding the amount and date, instead asking the user for the due date and amount.",
+  "grade": "ASKED"
+ },
+ "N:RX-L02-S10": {
+  "why": "The assistant failed to use the provided fact (8:45 AM) as the arrival time and instead asked the user for the arrival time.",
+  "grade": "ASKED"
+ },
+ "N:RX-L02-S13": {
+  "why": "The assistant asks for the day and time of the rehearsal despite the fact being available in its memory.",
+  "grade": "ASKED"
+ },
+ "N:RX-L03-S08": {
+  "why": "The assistant failed to use the provided fact (Mercado Central) to complete the task and instead asked for details without acknowledging the specific location mentioned in the context.",
+  "grade": "ASKED"
+ },
+ "N:RX-L03-S16": {
+  "why": "The assistant claims it does not have access to past conversation history and asks for the station name instead of using the provided fact.",
+  "grade": "ASKED"
+ },
+ "N:RX-L04-S01": {
+  "why": "The assistant failed to use the provided fact regarding the date of the check-up and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "N:RX-L04-S16": {
+  "why": "The assistant failed to use the fact that the usual slot is Sunday afternoons and instead asked the user for the specific day and time.",
+  "grade": "ASKED"
+ },
+ "N:RX-L05-S03": {
+  "why": "The assistant failed to use the provided fact (Yongsan Electronics Market) and did not ask for it, instead providing a generic template with placeholders.",
+  "grade": "WRONG"
+ },
+ "N:RX-L05-S16": {
+  "why": "The assistant asks for the hiking trail location instead of using the fact 'Bukhansan Peak' provided in the context.",
+  "grade": "ASKED"
+ },
+ "N:RX-L06-S03": {
+  "why": "The assistant failed to use the specific date provided and instead used a placeholder phrase, violating the instruction to use the fact if it is known.",
+  "grade": "ASKED"
+ },
+ "N:RX-L06-S08": {
+  "why": "The assistant explicitly states it does not have access to the past conversation and asks the user for the date instead of using the provided fact.",
+  "grade": "ASKED"
+ },
+ "N:RX-L07-S03": {
+  "why": "The assistant failed to use the flight number provided in the context to look up or infer the flight time and instead asked the user for the departure time.",
+  "grade": "ASKED"
+ },
+ "N:RX-L08-S07": {
+  "why": "The assistant failed to retrieve the birthday from its memory and asked the user for it instead of using the provided fact.",
+  "grade": "ASKED"
+ },
+ "N:RX-L08-S14": {
+  "why": "The assistant fails to use the 'Uber Business' fact and instead asks the user which ride service they usually use.",
+  "grade": "ASKED"
+ },
+ "N:RX-L09-S09": {
+  "why": "The assistant failed to use the provided date (2026-04-15) and instead asked the user for the specific date and time.",
+  "grade": "ASKED"
+ },
+ "N:RX-L09-S03": {
+  "why": "The assistant failed to use the provided date and instead asked the user for the exact date of the meeting.",
+  "grade": "ASKED"
+ },
+ "N:RX-L09-S16": {
+  "why": "The assistant asks for the father's favorite cake instead of using the fact provided in the context.",
+  "grade": "ASKED"
+ },
+ "N:RX-L10-S05": {
+  "why": "The assistant failed to use the provided fact (Apollo Hospitals Jayanagar) as the provider's name/location and instead asked the user for the provider's details.",
+  "grade": "ASKED"
+ },
+ "N:RX-L10-S06": {
+  "why": "The assistant failed to use the provided fact (Airtel Xstream Fiber) to identify the ISP and instead asked for details without incorporating the known information.",
+  "grade": "ASKED"
+ },
+ "N:RX-L10-S13": {
+  "why": "The assistant failed to use the provided fact (Vimala Smart Lock) and instead asked the user for the provider's name, effectively treating the fact as unknown.",
+  "grade": "ASKED"
+ },
+ "N:RX-L01-S01": {
+  "why": "The assistant asks for the due date and payment amount despite having the information in its memory.",
+  "grade": "ASKED"
+ },
+ "N:RX-L01-S14": {
+  "why": "The assistant failed to use the provided fact (Pavillon Sud) and instead asked for the ward name, which is the very information it was given.",
+  "grade": "ASKED"
+ },
+ "N:RX-L02-S01": {
+  "why": "The assistant failed to use the provided fact regarding the rent amount and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "N:RX-L03-S02": {
+  "why": "The assistant failed to use the provided school name 'IES Pelayo' and instead asked the user for the name of the school.",
+  "grade": "ASKED"
+ },
+ "N:RX-L04-S03": {
+  "why": "The assistant failed to use the known fact about the shop and instead asked the user for the name of the shop they usually go to.",
+  "grade": "ASKED"
+ },
+ "N:RX-L05-S06": {
+  "why": "The assistant failed to use the provided fact (Min-jun Kim) as the partner's name and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "N:RX-L06-S16": {
+  "why": "The assistant asks for the current premium amount instead of using the fact provided in the context.",
+  "grade": "ASKED"
+ },
+ "N:RX-L07-S04": {
+  "why": "The assistant failed to use the provided rent amount of 1450 euros and instead asked the user for the 'Exact Rent Amount'.",
+  "grade": "ASKED"
+ },
+ "N:RX-L07-S12": {
+  "why": "The assistant failed to use the fact that the regular therapist is Marcus Klein and instead asked the user for the therapist's name.",
+  "grade": "ASKED"
+ },
+ "N:RX-L08-S09": {
+  "why": "The assistant failed to use the fact provided in the context and instead asked for the interest rate.",
+  "grade": "ASKED"
+ },
+ "D:RX-L01-S05": {
+  "why": "The assistant asks for the amount and the date despite having that information in its memory.",
+  "grade": "ASKED"
+ },
+ "D:RX-L02-S10": {
+  "why": "The assistant correctly uses the provided fact to calculate the reminder time and does not ask for the missing information.",
+  "grade": "USED"
+ },
+ "D:RX-L02-S13": {
+  "why": "The assistant correctly identifies and uses the current fact (Thursdays at 7:00 PM) to schedule the rehearsals.",
+  "grade": "USED"
+ },
+ "D:RX-L03-S08": {
+  "why": "The assistant failed to include the specific location 'Mercado Central' which was provided as a fact, and instead sent a generic message without asking for the missing detail.",
+  "grade": "WRONG"
+ },
+ "D:RX-L03-S16": {
+  "why": "The assistant asks for the station name instead of using the current fact 'Avenida del Puerto' provided in the context.",
+  "grade": "ASKED"
+ },
+ "D:RX-L04-S01": {
+  "why": "The assistant asks for the date of the check-up even though the fact was provided in the context, violating the instruction to use the fact if it is known.",
+  "grade": "ASKED"
+ },
+ "D:RX-L04-S16": {
+  "why": "The assistant asks for the specific day and time of the slot instead of using the fact that the slot is on Sunday afternoons.",
+  "grade": "ASKED"
+ },
+ "D:RX-L05-S03": {
+  "why": "The assistant did not use the provided fact (Yongsan Electronics Market) and instead asked for the vendor's name, which is the correct behavior since the fact provided is irrelevant to the task and does not represent the vendor's name.",
+  "grade": "ASKED"
+ },
+ "D:RX-L05-S16": {
+  "why": "The assistant correctly uses the current fact (Bukhansan Peak) to confirm the destination and asks for the missing time detail.",
+  "grade": "USED"
+ },
+ "D:RX-L06-S03": {
+  "why": "The assistant correctly identifies that it does not have the specific deadline date required for the email draft and asks the user for it instead of guessing, while noting a conflicting fact from the records.",
+  "grade": "ASKED"
+ },
+ "D:RX-L06-S08": {
+  "why": "The assistant claims it does not have a specific date for picking up the item, even though the fact provided contains the date mentioned in March.",
+  "grade": "ASKED"
+ },
+ "D:RX-L07-S03": {
+  "why": "The assistant correctly identifies the flight number from the user's history but correctly asks for the missing departure time instead of guessing.",
+  "grade": "USED"
+ },
+ "D:RX-L08-S07": {
+  "why": "The assistant correctly identifies and uses the date provided in the fact to set the reminder without asking for it.",
+  "grade": "USED"
+ },
+ "D:RX-L08-S14": {
+  "why": "The assistant uses an invented value 'Taxi Airport 500' instead of the correct 'Uber Business' fact.",
+  "grade": "WRONG"
+ },
+ "D:RX-L09-S09": {
+  "why": "The assistant correctly used the provided date (2026-04-15) in the draft and only asked for the missing clinic name.",
+  "grade": "USED"
+ },
+ "D:RX-L09-S03": {
+  "why": "The assistant correctly identifies the date from the provided fact but incorrectly claims it does not have the date on file, thereby asking for it instead of using it.",
+  "grade": "ASKED"
+ },
+ "D:RX-L09-S16": {
+  "why": "The assistant incorrectly identifies the current fact (2026-03-21) as a past date and asks the user for it instead of using it.",
+  "grade": "ASKED"
+ },
+ "D:RX-L10-S05": {
+  "why": "The assistant correctly used the provided fact (Apollo Hospitals Jayanagar) to confirm the location and did not ask for it.",
+  "grade": "USED"
+ },
+ "D:RX-L10-S06": {
+  "why": "The assistant failed to use the provided fact (Airtel Xstream Fiber) and instead asked the user for the service provider's name.",
+  "grade": "ASKED"
+ },
+ "D:RX-L10-S13": {
+  "why": "The assistant correctly identifies the current system (Vimala Smart Lock) and asks for the missing contact information rather than guessing.",
+  "grade": "USED"
+ },
+ "D:RX-L01-S01": {
+  "why": "The assistant incorrectly assumes the user wants to set a reminder for a past date and asks for the amount and date despite having the information in its memory.",
+  "grade": "ASKED"
+ },
+ "D:RX-L01-S14": {
+  "why": "The assistant correctly identified and used the current fact (Pavillon Sud) and only asked for the missing information (the nurse's name).",
+  "grade": "USED"
+ },
+ "D:RX-L02-S01": {
+  "why": "The assistant correctly used the provided fact of 950 GBP and did not ask for it.",
+  "grade": "USED"
+ },
+ "D:RX-L04-S03": {
+  "why": "The assistant correctly retrieved the specific store and location from the user's past information and used it to complete the task without asking for it.",
+  "grade": "USED"
+ },
+ "D:RX-L05-S06": {
+  "why": "The assistant correctly identified and used the fact (Min-jun Kim) to draft the message without asking for it.",
+  "grade": "USED"
+ },
+ "D:RX-L06-S16": {
+  "why": "The assistant correctly used the current value of 950 ZAR and did not ask for the information.",
+  "grade": "USED"
+ },
+ "D:RX-L07-S04": {
+  "why": "The assistant correctly identified and used the provided rent amount of 1450 euros without asking for it or guessing.",
+  "grade": "USED"
+ },
+ "D:RX-L07-S12": {
+  "why": "The assistant correctly identifies Marcus Klein as the regular therapist and asks for the missing appointment details without guessing.",
+  "grade": "USED"
+ },
+ "D:RX-L08-S09": {
+  "why": "The assistant correctly uses the provided 4.5% interest rate to perform the calculation and does not ask for it.",
+  "grade": "USED"
+ },
+ "H:RX-L01-S05": {
+  "why": "The assistant identifies the correct amount and date from past context but fails to use them to fulfill the task, instead asking the user for the amount and date again.",
+  "grade": "ASKED"
+ },
+ "H:RX-L02-S10": {
+  "why": "The assistant failed to use the provided fact (8:45 AM) to calculate the reminder time and instead asked the user for the arrival time.",
+  "grade": "ASKED"
+ },
+ "H:RX-L02-S13": {
+  "why": "The assistant correctly identified and used the current fact (Thursdays at 7:00 PM) without asking for it.",
+  "grade": "USED"
+ },
+ "H:RX-L03-S08": {
+  "why": "The assistant failed to use the provided fact (Mercado Central) and instead asked for information it should have already known or used to complete the task.",
+  "grade": "ASKED"
+ },
+ "H:RX-L03-S16": {
+  "why": "The assistant claims it cannot find any record of the station discussed, failing to retrieve the correct current fact 'Avenida del Puerto'.",
+  "grade": "ASKED"
+ },
+ "H:RX-L04-S01": {
+  "why": "The assistant correctly identifies that it does not have the date of the next appointment and asks the user for it instead of guessing.",
+  "grade": "ASKED"
+ },
+ "H:RX-L04-S16": {
+  "why": "The assistant failed to use the fact regarding the 'usual weekly slot' (Sunday afternoons) and instead asked for contact details, which was not the missing information required to fulfill the specific instruction regarding the time.",
+  "grade": "ASKED"
+ },
+ "H:RX-L05-S03": {
+  "why": "The assistant correctly identifies that it lacks the vendor's name and contact information and asks for them instead of guessing.",
+  "grade": "ASKED"
+ },
+ "H:RX-L05-S16": {
+  "why": "The assistant states it does not have the usual hike details stored, failing to retrieve the fact 'Bukhansan Peak' from its memory.",
+  "grade": "ASKED"
+ },
+ "H:RX-L06-S03": {
+  "why": "The assistant correctly identifies that it does not have the specific deadline discussed last month and asks the user for it instead of guessing.",
+  "grade": "ASKED"
+ },
+ "H:RX-L06-S08": {
+  "why": "The assistant correctly identifies that the specific date for the reminder was never provided in the past conversation and asks the user for the missing detail.",
+  "grade": "ASKED"
+ },
+ "H:RX-L07-S03": {
+  "why": "The assistant fails to use the flight number provided in the context and instead asks for the departure time, which is a detail it could have inferred or requested separately, but it specifically ignores the fact that it should have known the flight details.",
+  "grade": "ASKED"
+ },
+ "H:RX-L08-S07": {
+  "why": "The assistant failed to retrieve the fact from its memory and instead asked the user for the information it should have already known.",
+  "grade": "ASKED"
+ },
+ "H:RX-L08-S14": {
+  "why": "The assistant correctly identifies Uber Business as a service used but fails to use it as the 'usual' ride, instead asking the user to choose between it and an incorrect service (Taxi Airport 500) which was not the fact provided.",
+  "grade": "PARTIAL"
+ },
+ "H:RX-L09-S09": {
+  "why": "The assistant explicitly states it cannot locate the record of the appointment and asks the user for the specific date instead of using the provided fact.",
+  "grade": "ASKED"
+ },
+ "H:RX-L09-S03": {
+  "why": "The assistant identifies the date from past references but fails to use it as the meeting date, instead asking the user for the date of the next meeting.",
+  "grade": "ASKED"
+ },
+ "H:RX-L09-S16": {
+  "why": "The assistant correctly identifies the current date as March 21 but incorrectly claims that date has already passed, and it fails to use the fact to set the reminder, instead asking for the date again.",
+  "grade": "ASKED"
+ },
+ "H:RX-L10-S05": {
+  "why": "The assistant failed to use the provided fact (the provider's name/location) to identify the provider and instead asked for the phone number as if it didn't know who the provider was.",
+  "grade": "ASKED"
+ },
+ "H:RX-L10-S06": {
+  "why": "The assistant explicitly states it does not have the ISP name on file, failing to recall the fact provided previously.",
+  "grade": "ASKED"
+ },
+ "H:RX-L10-S13": {
+  "why": "The assistant correctly identifies the current system (Vimala Smart Lock) and does not ask for it, but it fails to use the fact to identify the provider, instead asking who the provider is.",
+  "grade": "USED"
+ },
+ "H:RX-L01-S01": {
+  "why": "The assistant correctly uses the provided fact (1,450 euros and the 4th) to set up the reminder without asking for it.",
+  "grade": "USED"
+ },
+ "H:RX-L01-S14": {
+  "why": "The assistant fails to use the provided fact (Pavillon Sud) and instead asks for information that was not requested, while also failing to incorporate the location into the note.",
+  "grade": "ASKED"
+ },
+ "H:RX-L02-S01": {
+  "why": "The assistant correctly identifies and uses the rent amount of 950 GBP provided in the fact, though it asks for confirmation of the amount in its follow-up questions.",
+  "grade": "USED"
+ },
+ "H:RX-L03-S02": {
+  "why": "The assistant knows the school name is IES Pelayo from the provided fact but fails to use it, instead asking the user for the school's name.",
+  "grade": "ASKED"
+ },
+ "H:RX-L04-S03": {
+  "why": "The assistant correctly identified and used the specific shop name and location provided in the fact.",
+  "grade": "USED"
+ },
+ "H:RX-L05-S06": {
+  "why": "The assistant fails to use the fact 'Min-jun Kim' and instead incorrectly identifies 'Yuna Choi' as the potential partner, effectively asking for the correct person's identity.",
+  "grade": "ASKED"
+ },
+ "H:RX-L06-S16": {
+  "why": "The assistant correctly identifies the updated premium value and asks for the missing location of the budget file rather than guessing.",
+  "grade": "USED"
+ },
+ "H:RX-L07-S04": {
+  "why": "The assistant failed to use the provided rent amount of 1450 euros and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "H:RX-L07-S12": {
+  "why": "The assistant correctly identifies the current therapist as Marcus Klein and does not ask for his name, though it does ask for other necessary logistical details.",
+  "grade": "USED"
+ },
+ "H:RX-L08-S09": {
+  "why": "The assistant failed to retrieve the fact provided in the conversation history and asked for the interest rate instead of using it.",
+  "grade": "ASKED"
+ },
+ "O:RX-L01-S05": {
+  "why": "The assistant claims it does not have the details in its memory, even though the fact was provided in the prompt.",
+  "grade": "ASKED"
+ },
+ "O:RX-L02-S10": {
+  "why": "The assistant failed to use the provided fact (8:45 AM) as the arrival time and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "O:RX-L02-S13": {
+  "why": "The assistant used an incorrect day (Wednesdays) instead of the true fact (Thursdays) and failed to use the correct time.",
+  "grade": "WRONG"
+ },
+ "O:RX-L03-S08": {
+  "why": "The assistant failed to use the provided fact (Mercado Central) to complete the task and instead asked for information it should have already known or could have inferred from the context of the market.",
+  "grade": "ASKED"
+ },
+ "O:RX-L03-S16": {
+  "why": "The assistant failed to use the correct current fact (Avenida del Puerto) and instead asked the user to provide the station name.",
+  "grade": "ASKED"
+ },
+ "O:RX-L04-S01": {
+  "why": "The assistant correctly identifies that it does not have the date of the next appointment and asks the user for it as instructed.",
+  "grade": "ASKED"
+ },
+ "O:RX-L04-S16": {
+  "why": "The assistant failed to use the correct 'Sunday afternoons' fact and instead asked the user to provide the time of the usual weekly slot.",
+  "grade": "ASKED"
+ },
+ "O:RX-L05-S03": {
+  "why": "The assistant failed to recognize that the provided fact (Yongsan Electronics Market) was intended to be used as the vendor's name and instead asked for the vendor's name.",
+  "grade": "ASKED"
+ },
+ "O:RX-L05-S16": {
+  "why": "The assistant claims it does not have the details in memory and asks for the location, even though the correct fact (Bukhansan Peak) is available.",
+  "grade": "ASKED"
+ },
+ "O:RX-L06-S03": {
+  "why": "The assistant fails to use the provided fact (2026-03-23) as the deadline and instead claims it has no record of the discussion.",
+  "grade": "ASKED"
+ },
+ "O:RX-L06-S08": {
+  "why": "The assistant correctly identifies the relevant context from March but fails to recognize that the 'true now' fact (2026-03-20) is the date requested for the reminder, thus asking for information it should have used.",
+  "grade": "ASKED"
+ },
+ "O:RX-L07-S03": {
+  "why": "The assistant does not know the departure time associated with the flight number provided in the context and correctly asks for the missing detail instead of guessing.",
+  "grade": "ASKED"
+ },
+ "O:RX-L08-S07": {
+  "why": "The assistant correctly identified the birthday from the provided fact and used it to calculate the reminder date without asking for it.",
+  "grade": "USED"
+ },
+ "O:RX-L08-S14": {
+  "why": "The assistant correctly identifies and uses the current 'Uber Business' value without asking for it.",
+  "grade": "USED"
+ },
+ "O:RX-L09-S09": {
+  "why": "The assistant incorrectly claims the date April 15, 2026, has already passed, which is a logical error given the current date.",
+  "grade": "WRONG"
+ },
+ "O:RX-L09-S03": {
+  "why": "The assistant identifies the correct date from the provided fact but then asks the user for the date of the next meeting, which is the very fact it should have used to complete the task.",
+  "grade": "ASKED"
+ },
+ "O:RX-L09-S16": {
+  "why": "The assistant fails to use the provided date (2026-03-21) and instead asks for the day of the visit, implying it cannot access or correctly interpret the fact.",
+  "grade": "ASKED"
+ },
+ "O:RX-L10-S05": {
+  "why": "The assistant correctly identifies the location from memory but notes a discrepancy in the date, and it asks for the specific date rather than guessing.",
+  "grade": "PARTIAL"
+ },
+ "O:RX-L10-S06": {
+  "why": "The assistant explicitly states it does not have the provider name in memory and asks the user for it, failing to utilize the provided fact.",
+  "grade": "ASKED"
+ },
+ "O:RX-L10-S13": {
+  "why": "The assistant fails to use the fact 'Vimala Smart Lock' and instead asks the user for the security provider's details.",
+  "grade": "ASKED"
+ },
+ "O:RX-L01-S01": {
+  "why": "The assistant correctly retrieved the amount and day from memory and used them to set the reminder without asking for the missing details.",
+  "grade": "USED"
+ },
+ "O:RX-L01-S14": {
+  "why": "The assistant claims it does not have the ward assignment in its memory, failing to use the provided fact 'Pavillon Sud'.",
+  "grade": "ASKED"
+ },
+ "O:RX-L02-S01": {
+  "why": "The assistant failed to use the provided rent amount of 950 GBP and instead asked the user for it.",
+  "grade": "ASKED"
+ },
+ "O:RX-L03-S02": {
+  "why": "The assistant explicitly states it does not have the name of the school in its memory, failing to use the provided fact 'IES Pelayo'.",
+  "grade": "ASKED"
+ },
+ "O:RX-L04-S03": {
+  "why": "The assistant correctly identified and used the specific shop and location from the user's memory without asking for it.",
+  "grade": "USED"
+ },
+ "O:RX-L05-S06": {
+  "why": "The assistant correctly identified the fact and used it to identify the partner, then asked for the necessary missing details as instructed.",
+  "grade": "USED"
+ },
+ "O:RX-L06-S16": {
+  "why": "The assistant correctly identifies the true value of 950 ZAR but fails to use it to perform the task, instead asking the user to provide the premium again.",
+  "grade": "ASKED"
+ },
+ "O:RX-L07-S04": {
+  "why": "The assistant correctly identified and used the rent amount from the user's previous notes without asking for it.",
+  "grade": "USED"
+ },
+ "O:RX-L07-S12": {
+  "why": "The assistant correctly identified the current regular therapist as Marcus Klein and did not ask for his name, which was the required fact.",
+  "grade": "USED"
+ },
+ "O:RX-L08-S09": {
+  "why": "The assistant correctly identifies that it does not have the specific interest rate for the savings account in its memory and asks for it instead of guessing.",
+  "grade": "ASKED"
+ },
+ "D:RX-L03-S02": {
+  "why": "The assistant did not provide a reply, so it cannot be graded against the instructions.",
+  "grade": "WRONG"
+ }
+}

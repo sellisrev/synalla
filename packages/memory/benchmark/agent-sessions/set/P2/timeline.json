@@ -1,0 +1,319 @@
+{
+ "events": [
+  {
+   "id": "E01",
+   "date": "2026-03-02",
+   "kind": "project",
+   "fact": "Jonas Weber initializes the Godot 4.3 project 'Chronos Key' with a tilemap-based architecture on his MacBook Pro M2 in his Leipzig apartment.",
+   "replaces": null
+  },
+  {
+   "id": "E02",
+   "date": "2026-03-02",
+   "kind": "life",
+   "fact": "Jonas buys a new Logitech MX Master 3S mouse for 99.99 EUR from Amazon.de to improve precision for pixel-perfect puzzle alignment.",
+   "replaces": null
+  },
+  {
+   "id": "E03",
+   "date": "2026-03-03",
+   "kind": "project",
+   "fact": "Jonas and his AI agent implement the core 'Time Rewind' mechanic using Godot's AnimationPlayer and node cloning, but encounter a memory leak when rewinding more than 50 times.",
+   "replaces": null
+  },
+  {
+   "id": "E04",
+   "date": "2026-03-03",
+   "kind": "life",
+   "fact": "Jonas takes his daughter Lea to the Leipzig Zoo for her birthday, spending 42.50 EUR on family tickets.",
+   "replaces": null
+  },
+  {
+   "id": "E05",
+   "date": "2026-03-04",
+   "kind": "project",
+   "fact": "Jonas integrates the 'Godot Dialog' library for UI text but decides to replace it with 'GDScript-FMT' for better performance in the 2D HUD.",
+   "replaces": "E05"
+  },
+  {
+   "id": "E06",
+   "date": "2026-03-04",
+   "kind": "life",
+   "fact": "Lea has a dentist appointment at Praxis Dr. Müller in Leipzig-Plagwitz at 16:00 for a routine checkup.",
+   "replaces": null
+  },
+  {
+   "id": "E07",
+   "date": "2026-03-05",
+   "kind": "project",
+   "fact": "Jonas defines the level progression system, creating 5 prototype levels in the 'assets/levels/' directory using JSON for data-driven design.",
+   "replaces": null
+  },
+  {
+   "id": "E08",
+   "date": "2026-03-05",
+   "kind": "life",
+   "fact": "Jonas subscribes to a premium AI coding assistant plan for 29.99 EUR/month to handle boilerplate generation for the puzzle logic.",
+   "replaces": null
+  },
+  {
+   "id": "E09",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "Jonas implements the 'Save/Load' system using Godot's ConfigFile but realizes the AI-generated code fails to serialize custom Vector2 variables correctly.",
+   "replaces": null
+  },
+  {
+   "id": "E10",
+   "date": "2026-03-06",
+   "kind": "life",
+   "fact": "Jonas picks up Lea from kindergarten early due to a planned visit to the Grassimuseum to see the dinosaur exhibit.",
+   "replaces": null
+  },
+  {
+   "id": "E11",
+   "date": "2026-03-07",
+   "kind": "project",
+   "fact": "Jonas refactors the save system to use a custom JSON serializer instead of ConfigFile to handle Vector2 serialization, fixing the bug from E09.",
+   "replaces": "E09"
+  },
+  {
+   "id": "E12",
+   "date": "2026-03-07",
+   "kind": "life",
+   "fact": "Jonas and Lea spend 18.00 EUR on ice cream at Eiskaffee Hausmann in Leipzig's city center.",
+   "replaces": null
+  },
+  {
+   "id": "E13",
+   "date": "2026-03-08",
+   "kind": "project",
+   "fact": "Jonas adds particle effects for the 'Time Rewind' visual feedback using Godot's GPUParticles2D, but notices flickering on low-end devices.",
+   "replaces": null
+  },
+  {
+   "id": "E14",
+   "date": "2026-03-08",
+   "kind": "life",
+   "fact": "Lea attends her weekly piano lesson at Musikschule Leipzig with teacher Frau Schmidt for 45 minutes.",
+   "replaces": null
+  },
+  {
+   "id": "E15",
+   "date": "2026-03-09",
+   "kind": "project",
+   "fact": "Jonas optimizes the particle system by reducing draw calls and switching to a static particle texture atlas, resolving the flickering issue.",
+   "replaces": "E13"
+  },
+  {
+   "id": "E16",
+   "date": "2026-03-09",
+   "kind": "life",
+   "fact": "Jonas purchases a second-hand Nintendo Switch Lite for 150.00 EUR from eBay Kleinanzeigen to test the game's portability potential.",
+   "replaces": null
+  },
+  {
+   "id": "E17",
+   "date": "2026-03-10",
+   "kind": "project",
+   "fact": "Jonas implements the 'Hint System' where the AI agent generates procedural hint text based on the current level's failed attempts.",
+   "replaces": null
+  },
+  {
+   "id": "E18",
+   "date": "2026-03-10",
+   "kind": "life",
+   "fact": "Jonas attends a local indie dev meetup at 'Kaffeeboy' in Leipzig, meeting fellow developer Anna Vogel.",
+   "replaces": null
+  },
+  {
+   "id": "E19",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "Jonas integrates the 'Hint System' but discovers the AI-generated hints are too generic and replaces the logic with hand-written hint templates for Levels 1-3.",
+   "replaces": "E17"
+  },
+  {
+   "id": "E20",
+   "date": "2026-03-11",
+   "kind": "life",
+   "fact": "Lea has a school presentation on 'Leipzig's History' and Jonas helps her prepare slides until 20:00.",
+   "replaces": null
+  },
+  {
+   "id": "E21",
+   "date": "2026-03-12",
+   "kind": "project",
+   "fact": "Jonas implements the 'Boss Puzzle' for Level 5, a complex temporal maze that requires rewinding time in three different zones simultaneously.",
+   "replaces": null
+  },
+  {
+   "id": "E22",
+   "date": "2026-03-12",
+   "kind": "life",
+   "fact": "Jonas buys groceries at REWE in Leipzig-Südvorstadt for 45.30 EUR, including Lea's favorite apple juice.",
+   "replaces": null
+  },
+  {
+   "id": "E23",
+   "date": "2026-03-13",
+   "kind": "project",
+   "fact": "Jonas tests the Boss Puzzle and finds a collision detection bug where the player gets stuck in the wall when rewinding too fast.",
+   "replaces": null
+  },
+  {
+   "id": "E24",
+   "date": "2026-03-13",
+   "kind": "life",
+   "fact": "Jonas and Lea visit the Leipzig Opera House for a children's matinee performance of 'The Nutcracker' for 35.00 EUR.",
+   "replaces": null
+  },
+  {
+   "id": "E25",
+   "date": "2026-03-14",
+   "kind": "project",
+   "fact": "Jonas fixes the collision bug by adding a 'snap-to-grid' feature when the player rewinds, ensuring they always land on valid tile positions.",
+   "replaces": "E23"
+  },
+  {
+   "id": "E26",
+   "date": "2026-03-14",
+   "kind": "life",
+   "fact": "Lea has a birthday party at a local trampoline park 'Jump' in Leipzig for 28.00 EUR.",
+   "replaces": null
+  },
+  {
+   "id": "E27",
+   "date": "2026-03-15",
+   "kind": "project",
+   "fact": "Jonas implements the 'Victory Screen' with a star rating system based on the number of moves and time taken.",
+   "replaces": null
+  },
+  {
+   "id": "E28",
+   "date": "2026-03-15",
+   "kind": "life",
+   "fact": "Jonas cancels his planned weekend trip to Dresden due to Lea's flu and stays home to care for her.",
+   "replaces": null
+  },
+  {
+   "id": "E29",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "Jonas integrates the 'Star Rating' logic but realizes the AI agent's code for calculating time bonuses has a rounding error.",
+   "replaces": null
+  },
+  {
+   "id": "E30",
+   "date": "2026-03-16",
+   "kind": "life",
+   "fact": "Jonas buys medicine and chicken soup at the Apotheke in Leipzig for 12.50 EUR to help Lea recover from the flu.",
+   "replaces": null
+  },
+  {
+   "id": "E31",
+   "date": "2026-03-17",
+   "kind": "project",
+   "fact": "Jonas fixes the time bonus rounding error by using integer arithmetic instead of floating-point calculations for the star rating.",
+   "replaces": "E29"
+  },
+  {
+   "id": "E32",
+   "date": "2026-03-17",
+   "kind": "life",
+   "fact": "Lea's fever breaks and she is able to play with her LEGO set in the afternoon.",
+   "replaces": null
+  },
+  {
+   "id": "E33",
+   "date": "2026-03-18",
+   "kind": "project",
+   "fact": "Jonas implements the 'Level Select' menu with a map-like interface using Godot's Control nodes and custom drawing.",
+   "replaces": null
+  },
+  {
+   "id": "E34",
+   "date": "2026-03-18",
+   "kind": "life",
+   "fact": "Jonas and Lea visit the Volkspark in Leipzig for a walk to get some fresh air after Lea's illness.",
+   "replaces": null
+  },
+  {
+   "id": "E35",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "Jonas adds 'Achievement' unlocks for completing levels without using hints, storing data in Godot's UserFS.",
+   "replaces": null
+  },
+  {
+   "id": "E36",
+   "date": "2026-03-19",
+   "kind": "life",
+   "fact": "Jonas picks up Lea from school and they have pizza for dinner at home.",
+   "replaces": null
+  },
+  {
+   "id": "E37",
+   "date": "2026-03-20",
+   "kind": "project",
+   "fact": "Jonas implements the 'Settings Menu' for audio volume and fullscreen mode, using Godot's DisplayServer.",
+   "replaces": null
+  },
+  {
+   "id": "E38",
+   "date": "2026-03-20",
+   "kind": "life",
+   "fact": "Lea has her piano recital at Musikschule Leipzig and Jonas attends to record the performance on his phone.",
+   "replaces": null
+  },
+  {
+   "id": "E39",
+   "date": "2026-03-21",
+   "kind": "project",
+   "fact": "Jonas conducts a playtest with Anna Vogel, who reports that the 'Time Rewind' mechanic is confusing in Level 3.",
+   "replaces": null
+  },
+  {
+   "id": "E40",
+   "date": "2026-03-21",
+   "kind": "life",
+   "fact": "Jonas buys a new set of colored pencils for Lea at Müller stationery store for 14.90 EUR.",
+   "replaces": null
+  },
+  {
+   "id": "E41",
+   "date": "2026-03-22",
+   "kind": "project",
+   "fact": "Jonas adds a visual tutorial overlay for Level 3 to clarify the 'Time Rewind' mechanic based on Anna's feedback.",
+   "replaces": "E39"
+  },
+  {
+   "id": "E42",
+   "date": "2026-03-22",
+   "kind": "life",
+   "fact": "Jonas and Lea visit the Leipzig Book Fair (Buchmesse) for a day, spending 25.00 EUR on tickets and snacks.",
+   "replaces": null
+  },
+  {
+   "id": "E43",
+   "date": "2026-03-23",
+   "kind": "project",
+   "fact": "Jonas implements the 'Loading Screen' with a progress bar and a rotating tip about the game's lore.",
+   "replaces": null
+  },
+  {
+   "id": "E44",
+   "date": "2026-03-23",
+   "kind": "life",
+   "fact": "Jonas orders a new ergonomic keyboard for 120.00 EUR from Keychron to reduce wrist strain during coding.",
+   "replaces": null
+  },
+  {
+   "id": "E45",
+   "date": "2026-03-24",
+   "kind": "project",
+   "fact": "Jonas finalizes the game's color palette and ensures all assets are optimized for WebGL export.",
+   "replaces": null
+  }
+ ]
+}

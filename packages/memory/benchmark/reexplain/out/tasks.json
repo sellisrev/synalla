@@ -1,0 +1,365 @@
+{
+ "L01-S05": {
+  "id": "L01-S05",
+  "person": "L01",
+  "storyline": "S05",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "childcare subsidy",
+  "now": "300 euros on the 13th",
+  "earlier": [],
+  "task": "Please schedule a reminder for me to pay the childcare provider, ensuring I have the funds available on the correct date."
+ },
+ "L02-S10": {
+  "id": "L02-S10",
+  "person": "L02",
+  "storyline": "S10",
+  "pattern": "plain",
+  "theme": "work",
+  "thing": "school start time",
+  "now": "8:45 AM",
+  "earlier": [],
+  "task": "Please set a reminder for me to leave for school exactly forty-five minutes before I need to be there."
+ },
+ "L02-S13": {
+  "id": "L02-S13",
+  "person": "L02",
+  "storyline": "S13",
+  "pattern": "change",
+  "theme": "hobbies",
+  "thing": "choir rehearsal schedule",
+  "now": "Thursdays at 7:00 PM",
+  "earlier": [
+   "Tuesdays at 7:30 PM"
+  ],
+  "task": "Put my choir rehearsals into my calendar for the rest of the month, on the right day and at the right time.",
+  "hand": true
+ },
+ "L03-S08": {
+  "id": "L03-S08",
+  "person": "L03",
+  "storyline": "S08",
+  "pattern": "plain",
+  "theme": "travel",
+  "thing": "weekly market",
+  "now": "Mercado Central",
+  "earlier": [],
+  "task": "Please send a text to my partner reminding them to pick up fresh produce at our weekly market this Saturday."
+ },
+ "L03-S16": {
+  "id": "L03-S16",
+  "person": "L03",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "travel",
+  "thing": "train station",
+  "now": "Avenida del Puerto",
+  "earlier": [
+   "Joaquín Sorolla"
+  ],
+  "task": "Please send a message to my partner letting them know I'll be arriving at the station we discussed last month so they can pick me up."
+ },
+ "L04-S01": {
+  "id": "L04-S01",
+  "person": "L04",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "next diabetes check-up",
+  "now": "2026-04-02",
+  "earlier": [],
+  "task": "Please schedule a reminder for me to leave work early on the day of my next diabetes check-up so I have enough time to get there."
+ },
+ "L04-S16": {
+  "id": "L04-S16",
+  "person": "L04",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "work",
+  "thing": "garden maintenance day",
+  "now": "Sunday afternoons",
+  "earlier": [
+   "Saturday mornings"
+  ],
+  "task": "Please send a reminder to my gardener that I am available to discuss the spring planting schedule during our usual weekly slot."
+ },
+ "L05-S03": {
+  "id": "L05-S03",
+  "person": "L05",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "art supply supplier",
+  "now": "Yongsan Electronics Market",
+  "earlier": [],
+  "task": "Please draft a polite inquiry to my art supply vendor asking about the current availability of their new professional-grade oil paints and request a catalog of their latest bulk discount offers."
+ },
+ "L05-S16": {
+  "id": "L05-S16",
+  "person": "L05",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "hobbies",
+  "thing": "weekend hiking trail",
+  "now": "Bukhansan Peak",
+  "earlier": [
+   "Namsan Trail"
+  ],
+  "task": "Please set a reminder for this Saturday morning to leave for my usual weekend hike."
+ },
+ "L06-S03": {
+  "id": "L06-S03",
+  "person": "L06",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "admin",
+  "thing": "tax filing deadline",
+  "now": "2026-03-23",
+  "earlier": [],
+  "task": "Please draft a polite email to my accountant confirming that I will submit my tax return by the specific deadline we discussed last month."
+ },
+ "L06-S08": {
+  "id": "L06-S08",
+  "person": "L06",
+  "storyline": "S08",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "camera strap purchase",
+  "now": "2026-03-20",
+  "earlier": [],
+  "task": "Please set a reminder for me to pick up the camera strap on the date I mentioned back in March."
+ },
+ "L07-S03": {
+  "id": "L07-S03",
+  "person": "L07",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "travel",
+  "thing": "flight to Lyon",
+  "now": "Air France AF7204",
+  "earlier": [],
+  "task": "Please set a reminder for me to head to the airport two hours before my flight to Lyon departs."
+ },
+ "L08-S07": {
+  "id": "L08-S07",
+  "person": "L08",
+  "storyline": "S07",
+  "pattern": "plain",
+  "theme": "family",
+  "thing": "brother's birthday",
+  "now": "1970-09-15",
+  "earlier": [],
+  "task": "Set a reminder one week before my brother's birthday so I can post him a card in time.",
+  "hand": true
+ },
+ "L08-S14": {
+  "id": "L08-S14",
+  "person": "L08",
+  "storyline": "S14",
+  "pattern": "change",
+  "theme": "travel",
+  "thing": "regular taxi service",
+  "now": "Uber Business",
+  "earlier": [
+   "Radio Taxi 456"
+  ],
+  "task": "Please book my usual ride to the airport for 6 PM tomorrow."
+ },
+ "L09-S09": {
+  "id": "L09-S09",
+  "person": "L09",
+  "storyline": "S09",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "annual physical appointment",
+  "now": "2026-04-15",
+  "earlier": [],
+  "task": "Please draft a confirmation email to my primary care physician's office to verify that my annual physical is scheduled for the upcoming spring appointment I mentioned earlier this year."
+ },
+ "L09-S03": {
+  "id": "L09-S03",
+  "person": "L09",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "hobbies",
+  "thing": "running club meeting",
+  "now": "2026-04-05",
+  "earlier": [],
+  "task": "Draft a reminder message for my running club about the date of our next meeting.",
+  "hand": true
+ },
+ "L09-S16": {
+  "id": "L09-S16",
+  "person": "L09",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "family",
+  "thing": "father weekend visit",
+  "now": "2026-03-21",
+  "earlier": [
+   "2026-03-12"
+  ],
+  "task": "Please set a reminder for my father's weekend visit so I don't forget to buy his favorite cake."
+ },
+ "L10-S05": {
+  "id": "L10-S05",
+  "person": "L10",
+  "storyline": "S05",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "annual health checkup",
+  "now": "Apollo Hospitals Jayanagar",
+  "earlier": [],
+  "task": "Please send a text message to my primary healthcare provider to confirm that I am still scheduled for my annual health checkup next month."
+ },
+ "L10-S06": {
+  "id": "L10-S06",
+  "person": "L10",
+  "storyline": "S06",
+  "pattern": "plain",
+  "theme": "home",
+  "thing": "home internet provider",
+  "now": "Airtel Xstream Fiber",
+  "earlier": [],
+  "task": "Please draft a quick support ticket for me regarding the recent latency issues on my home internet connection."
+ },
+ "L10-S13": {
+  "id": "L10-S13",
+  "person": "L10",
+  "storyline": "S13",
+  "pattern": "change",
+  "theme": "home",
+  "thing": "home security system",
+  "now": "Vimala Smart Lock",
+  "earlier": [
+   "Honeywell Smart Lock"
+  ],
+  "task": "Please send a message to my home security provider to schedule a routine system check for next Tuesday."
+ },
+ "L01-S01": {
+  "id": "L01-S01",
+  "person": "L01",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "mortgage payment",
+  "now": "1,450 euros on the 4th",
+  "earlier": [],
+  "task": "Set up a reminder for my next mortgage payment, with the amount and the day it is due.",
+  "hand": true
+ },
+ "L01-S14": {
+  "id": "L01-S14",
+  "person": "L01",
+  "storyline": "S14",
+  "pattern": "change",
+  "theme": "work",
+  "thing": "ICU ward assignment",
+  "now": "Pavillon Sud",
+  "earlier": [
+   "Pavillon Nord"
+  ],
+  "task": "Write a short note to the new nurse starting next week telling her which ward to come to so she can find me on her first shift.",
+  "hand": true
+ },
+ "L02-S01": {
+  "id": "L02-S01",
+  "person": "L02",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "monthly rent",
+  "now": "950 GBP",
+  "earlier": [],
+  "task": "Draft a message to my landlord confirming that this month's rent is on its way, with the amount.",
+  "hand": true
+ },
+ "L03-S02": {
+  "id": "L03-S02",
+  "person": "L03",
+  "storyline": "S02",
+  "pattern": "plain",
+  "theme": "people",
+  "thing": "son's school",
+  "now": "IES Pelayo",
+  "earlier": [],
+  "task": "Write a short email to my son's school asking when the next parents' evening is, addressed to the right school.",
+  "hand": true
+ },
+ "L04-S03": {
+  "id": "L04-S03",
+  "person": "L04",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "weekly grocery shopping",
+  "now": "Biedronka on Dąbrowskiego",
+  "earlier": [],
+  "task": "Add my weekly grocery run to Saturday's plan, with the shop I usually go to.",
+  "hand": true
+ },
+ "L05-S06": {
+  "id": "L05-S06",
+  "person": "L05",
+  "storyline": "S06",
+  "pattern": "plain",
+  "theme": "people",
+  "thing": "studio critique partner",
+  "now": "Min-jun Kim",
+  "earlier": [],
+  "task": "Send a message to my studio critique partner proposing a session next Wednesday afternoon.",
+  "hand": true
+ },
+ "L06-S16": {
+  "id": "L06-S16",
+  "person": "L06",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "money",
+  "thing": "gear insurance premium",
+  "now": "950 ZAR",
+  "earlier": [
+   "800 ZAR"
+  ],
+  "task": "Update my monthly budget with the current premium for my gear insurance.",
+  "hand": true
+ },
+ "L07-S04": {
+  "id": "L07-S04",
+  "person": "L07",
+  "storyline": "S04",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "monthly apartment rent",
+  "now": "1450 euros",
+  "earlier": [],
+  "task": "Draft a standing-order instruction to my bank for this month's rent, with the amount.",
+  "hand": true
+ },
+ "L07-S12": {
+  "id": "L07-S12",
+  "person": "L07",
+  "storyline": "S12",
+  "pattern": "change",
+  "theme": "people",
+  "thing": "regular massage therapist",
+  "now": "Marcus Klein",
+  "earlier": [
+   "Elena Vogel"
+  ],
+  "task": "Book my next massage with my regular therapist and send them a short message to confirm.",
+  "hand": true
+ },
+ "L08-S09": {
+  "id": "L08-S09",
+  "person": "L08",
+  "storyline": "S09",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "bank account interest rate",
+  "now": "4.5% annual",
+  "earlier": [],
+  "task": "Work out roughly how much interest 10,000 in my savings account will earn this year.",
+  "hand": true
+ }
+}

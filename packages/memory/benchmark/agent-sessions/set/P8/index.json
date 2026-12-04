@@ -1,0 +1,320 @@
+[
+ {
+  "n": 1,
+  "date": "2026-03-02",
+  "kind": "coding",
+  "events": [
+   "E01",
+   "E02"
+  ]
+ },
+ {
+  "n": 2,
+  "date": "2026-03-04",
+  "kind": "coding",
+  "events": [
+   "E03"
+  ]
+ },
+ {
+  "n": 3,
+  "date": "2026-03-05",
+  "kind": "assistant",
+  "events": [
+   "E04"
+  ]
+ },
+ {
+  "n": 4,
+  "date": "2026-03-05",
+  "kind": "coding",
+  "events": [
+   "E05"
+  ]
+ },
+ {
+  "n": 5,
+  "date": "2026-03-07",
+  "kind": "coding",
+  "events": []
+ },
+ {
+  "n": 6,
+  "date": "2026-03-07",
+  "kind": "assistant",
+  "events": [
+   "E06",
+   "E07"
+  ]
+ },
+ {
+  "n": 7,
+  "date": "2026-03-09",
+  "kind": "coding",
+  "events": [
+   "E08"
+  ]
+ },
+ {
+  "n": 8,
+  "date": "2026-03-09",
+  "kind": "coding",
+  "events": [
+   "E09"
+  ]
+ },
+ {
+  "n": 9,
+  "date": "2026-03-11",
+  "kind": "coding",
+  "events": [
+   "E10",
+   "E11"
+  ]
+ },
+ {
+  "n": 10,
+  "date": "2026-03-12",
+  "kind": "coding",
+  "events": [
+   "E12"
+  ]
+ },
+ {
+  "n": 11,
+  "date": "2026-03-12",
+  "kind": "coding",
+  "events": [
+   "E13"
+  ]
+ },
+ {
+  "n": 12,
+  "date": "2026-03-14",
+  "kind": "coding",
+  "events": [
+   "E14",
+   "E15"
+  ]
+ },
+ {
+  "n": 13,
+  "date": "2026-03-15",
+  "kind": "coding",
+  "events": [
+   "E16"
+  ]
+ },
+ {
+  "n": 14,
+  "date": "2026-03-15",
+  "kind": "assistant",
+  "events": []
+ },
+ {
+  "n": 15,
+  "date": "2026-03-16",
+  "kind": "coding",
+  "events": []
+ },
+ {
+  "n": 16,
+  "date": "2026-03-17",
+  "kind": "assistant",
+  "events": [
+   "E17"
+  ]
+ },
+ {
+  "n": 17,
+  "date": "2026-03-18",
+  "kind": "coding",
+  "events": [
+   "E18"
+  ]
+ },
+ {
+  "n": 18,
+  "date": "2026-03-20",
+  "kind": "assistant",
+  "events": [
+   "E19"
+  ]
+ },
+ {
+  "n": 19,
+  "date": "2026-03-20",
+  "kind": "assistant",
+  "events": [
+   "E20"
+  ]
+ },
+ {
+  "n": 20,
+  "date": "2026-03-22",
+  "kind": "coding",
+  "events": [
+   "E21"
+  ]
+ },
+ {
+  "n": 21,
+  "date": "2026-03-24",
+  "kind": "assistant",
+  "events": [
+   "E22",
+   "E23"
+  ]
+ },
+ {
+  "n": 22,
+  "date": "2026-03-25",
+  "kind": "assistant",
+  "events": [
+   "E24"
+  ]
+ },
+ {
+  "n": 23,
+  "date": "2026-03-26",
+  "kind": "coding",
+  "events": [
+   "E25"
+  ]
+ },
+ {
+  "n": 24,
+  "date": "2026-03-26",
+  "kind": "coding",
+  "events": [
+   "E26",
+   "E27"
+  ]
+ },
+ {
+  "n": 25,
+  "date": "2026-03-27",
+  "kind": "coding",
+  "events": [
+   "E28",
+   "E29"
+  ]
+ },
+ {
+  "n": 26,
+  "date": "2026-03-28",
+  "kind": "coding",
+  "events": [
+   "E30",
+   "E31"
+  ]
+ },
+ {
+  "n": 27,
+  "date": "2026-03-30",
+  "kind": "coding",
+  "events": [
+   "E32"
+  ]
+ },
+ {
+  "n": 28,
+  "date": "2026-03-30",
+  "kind": "coding",
+  "events": [
+   "E33"
+  ]
+ },
+ {
+  "n": 29,
+  "date": "2026-04-01",
+  "kind": "coding",
+  "events": [
+   "E34"
+  ]
+ },
+ {
+  "n": 30,
+  "date": "2026-04-01",
+  "kind": "coding",
+  "events": [
+   "E35",
+   "E36"
+  ]
+ },
+ {
+  "n": 31,
+  "date": "2026-04-02",
+  "kind": "assistant",
+  "events": []
+ },
+ {
+  "n": 32,
+  "date": "2026-04-04",
+  "kind": "assistant",
+  "events": [
+   "E37",
+   "E38"
+  ]
+ },
+ {
+  "n": 33,
+  "date": "2026-04-05",
+  "kind": "coding",
+  "events": [
+   "E39",
+   "E40"
+  ]
+ },
+ {
+  "n": 34,
+  "date": "2026-04-05",
+  "kind": "coding",
+  "events": [
+   "E41"
+  ]
+ },
+ {
+  "n": 35,
+  "date": "2026-04-07",
+  "kind": "coding",
+  "events": [
+   "E42"
+  ]
+ },
+ {
+  "n": 36,
+  "date": "2026-04-08",
+  "kind": "coding",
+  "events": [
+   "E43",
+   "E44"
+  ]
+ },
+ {
+  "n": 37,
+  "date": "2026-04-08",
+  "kind": "assistant",
+  "events": [
+   "E45"
+  ]
+ },
+ {
+  "n": 38,
+  "date": "2026-04-10",
+  "kind": "coding",
+  "events": []
+ },
+ {
+  "n": 39,
+  "date": "2026-04-11",
+  "kind": "coding",
+  "events": []
+ },
+ {
+  "n": 40,
+  "date": "2026-04-12",
+  "kind": "coding",
+  "events": []
+ }
+]

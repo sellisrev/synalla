@@ -1,7 +1,17 @@
 #!/bin/sh
-# Gate: strict typecheck, then the full protocol test suite (with the golden walk) must pass before any commit.
-cd "$(git rev-parse --show-toplevel)" || exit 1
-npx tsc -p tsconfig.json >/tmp/synalla-precommit.log 2>&1 || { tail -30 /tmp/synalla-precommit.log; echo "pre-commit: typecheck failed"; exit 1; }
-npm test --silent >/tmp/synalla-precommit.log 2>&1 || { tail -30 /tmp/synalla-precommit.log; echo "pre-commit: synalla tests failed"; exit 1; }
-grep -qE "^ℹ skipped [1-9]" /tmp/synalla-precommit.log && { echo "pre-commit: skipped tests are not allowed"; exit 1; }
+# Gate: for each part a commit touches (the network code at the root, packages/memory), its strict typecheck and full
+# test suite must pass, with no skipped tests. The network suite includes the golden walk.
+top="$(git rev-parse --show-toplevel)" || exit 1
+changed="$(git diff --cached --name-only)"
+log=/tmp/synalla-precommit.log
+
+gate() { # gate <dir> <name>
+  cd "$top/$1" || exit 1
+  npx tsc -p tsconfig.json >"$log" 2>&1 || { tail -30 "$log"; echo "pre-commit: $2 typecheck failed"; exit 1; }
+  npm test --silent >"$log" 2>&1 || { tail -30 "$log"; echo "pre-commit: $2 tests failed"; exit 1; }
+  grep -qE "^ℹ skipped [1-9]" "$log" && { echo "pre-commit: $2 has skipped tests, which are not allowed"; exit 1; }
+}
+
+echo "$changed" | grep -qvE '^packages/' && gate . synalla
+echo "$changed" | grep -qE '^packages/memory/' && gate packages/memory synalla-memory
 exit 0

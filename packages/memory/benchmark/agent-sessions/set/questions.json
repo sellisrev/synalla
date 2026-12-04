@@ -1,0 +1,1513 @@
+[
+ {
+  "id": "P1-01",
+  "persona": "P1",
+  "type": "fact",
+  "question": "What runtime did my team initially select for the new Rust architecture?",
+  "reference": "Tokio",
+  "events": [
+   "E03"
+  ],
+  "sessions": [
+   3
+  ],
+  "check": "In session 3, the user states they want to stick with the 'Tokio' runtime for the new Rust architecture as the team decided on 2026-03-04."
+ },
+ {
+  "id": "P1-02",
+  "persona": "P1",
+  "type": "fact",
+  "question": "What was the final cost of the Samsung Galaxy S25 Ultra Maya purchased?",
+  "reference": "€1,399.00",
+  "events": [
+   "E01"
+  ],
+  "sessions": [
+   1
+  ],
+  "check": "The session explicitly states the total for the Samsung Galaxy S25 Ultra purchased by Maya and Tomas was €1,399.00."
+ },
+ {
+  "id": "P1-03",
+  "persona": "P1",
+  "type": "fact",
+  "question": "Who reported the race condition in the transaction retry logic?",
+  "reference": "João Silva",
+  "events": [
+   "E13"
+  ],
+  "sessions": [
+   15
+  ],
+  "check": "In session 15, the user explicitly states: 'João Silva reported a race condition in the transaction retry logic yesterday'"
+ },
+ {
+  "id": "P1-04",
+  "persona": "P1",
+  "type": "fact",
+  "question": "What library did Maya use to fix the memory leak in the database connection pool?",
+  "reference": "deadpool-rust",
+  "events": [
+   "E22"
+  ],
+  "sessions": [
+   24
+  ],
+  "check": "In session 24, Maya states she fixed the memory leak by implementing proper connection pooling with 'deadpool-rust'."
+ },
+ {
+  "id": "P1-05",
+  "persona": "P1",
+  "type": "fact",
+  "question": "Where did Maya and Tomas have their anniversary dinner?",
+  "reference": "Taberna Real",
+  "events": [
+   "E12"
+  ],
+  "sessions": [
+   14
+  ],
+  "check": "In session 14, Maya explicitly states, 'Tomas and I celebrated our anniversary dinner at Taberna Real last night'."
+ },
+ {
+  "id": "P1-06",
+  "persona": "P1",
+  "type": "multi",
+  "question": "Which runtime is my ledger service using now, and what was the previous one?",
+  "reference": "Async-Std, replacing Tokio",
+  "events": [
+   "E14",
+   "E03"
+  ],
+  "sessions": [
+   3,
+   16
+  ],
+  "check": "Session 16 states that the decision was made to switch from Tokio to Async-Std as of 2026-03-17."
+ },
+ {
+  "id": "P1-07",
+  "persona": "P1",
+  "type": "multi",
+  "question": "What was the original beta release deadline, and what is the new one?",
+  "reference": "March 27th, replacing March 20th",
+  "events": [
+   "E23",
+   "E08"
+  ],
+  "sessions": [
+   9,
+   25
+  ],
+  "check": "Session 9 explicitly states that Sofia Mendes changed the beta release deadline from March 20th to March 27th."
+ },
+ {
+  "id": "P1-08",
+  "persona": "P1",
+  "type": "multi",
+  "question": "What was the initial problem with the ledger service, and how was it resolved?",
+  "reference": "Segmentation fault fixed by replacing raw pointers with safe reference counting",
+  "events": [
+   "E07",
+   "E05"
+  ],
+  "sessions": [
+   4,
+   8
+  ],
+  "check": "Session 8 explicitly states that the segmentation fault was caused by a use-after-free/dangling pointer issue when cloning metadata via raw pointers, and it was resolved by replacing those raw pointers with Rust's safe reference counting mechanism (Arc)."
+ },
+ {
+  "id": "P1-09",
+  "persona": "P1",
+  "type": "now",
+  "question": "What runtime does my ledger service use now?",
+  "reference": "Async-Std, since 2026-03-17",
+  "events": [
+   "E14",
+   "E03"
+  ],
+  "sessions": [
+   3,
+   16
+  ],
+  "check": "Session 16 states that the decision was made to switch from Tokio to Async-Std on 2026-03-17."
+ },
+ {
+  "id": "P1-10",
+  "persona": "P1",
+  "type": "now",
+  "question": "What is the current status of the beta release deadline?",
+  "reference": "March 27th, replacing March 20th",
+  "events": [
+   "E23",
+   "E08"
+  ],
+  "sessions": [
+   9,
+   25
+  ],
+  "check": "Session 9 explicitly states that Sofia Mendes changed the beta release deadline from March 20th to March 27th."
+ },
+ {
+  "id": "P1-11",
+  "persona": "P1",
+  "type": "now",
+  "question": "What library is currently handling the database connection pooling?",
+  "reference": "deadpool-rust, replacing the previous implementation",
+  "events": [
+   "E22",
+   "E21"
+  ],
+  "sessions": [
+   23,
+   24
+  ],
+  "check": "In session 24, the user confirms they fixed the memory leak by implementing proper connection pooling with 'deadpool-rust' and the assistant concludes by stating the connection pool is now being managed correctly by 'deadpool-rust'."
+ },
+ {
+  "id": "P1-12",
+  "persona": "P1",
+  "type": "now",
+  "question": "What is the current transaction failure rate in production?",
+  "reference": "Below 0.1%, replacing the previous 5% increase",
+  "events": [
+   "E31",
+   "E28"
+  ],
+  "sessions": [
+   30,
+   34
+  ],
+  "check": "In session 34, the assistant reports the transaction failure rate is 0.08% (0.0008) and confirms it dropped below 0.1% following the deployment."
+ },
+ {
+  "id": "P1-13",
+  "persona": "P1",
+  "type": "when",
+  "question": "When did Maya and Luca decide to switch runtimes?",
+  "reference": "2026-03-17",
+  "events": [
+   "E14"
+  ],
+  "sessions": [
+   16
+  ],
+  "check": "Session 16 explicitly states that Maya Okafor and Luca Rossi decided to switch from Tokio to Async-Std on 2026-03-17."
+ },
+ {
+  "id": "P1-14",
+  "persona": "P1",
+  "type": "when",
+  "question": "When was the beta release deployed to production?",
+  "reference": "2026-03-27",
+  "events": [
+   "E23"
+  ],
+  "sessions": [
+   25
+  ],
+  "check": "Session 25 explicitly states that the ledger service beta release went to production on 2026-03-27."
+ },
+ {
+  "id": "P1-15",
+  "persona": "P1",
+  "type": "when",
+  "question": "When did Maya fix the memory leak?",
+  "reference": "2026-03-26",
+  "events": [
+   "E22"
+  ],
+  "sessions": [
+   24
+  ],
+  "check": "In session 24, the assistant asks if the implementation matches what Maya did on 2026-03-26, and Maya confirms it matches."
+ },
+ {
+  "id": "P1-16",
+  "persona": "P1",
+  "type": "pref",
+  "question": "What preference did Maya state regarding her running?",
+  "reference": "She completed her weekly 10km run",
+  "events": [
+   "E06"
+  ],
+  "sessions": [
+   5
+  ],
+  "check": "In session 5, Maya states, 'I managed to complete my weekly 10km run in 58 minutes and 12 seconds.'"
+ },
+ {
+  "id": "P1-17",
+  "persona": "P1",
+  "type": "absent",
+  "question": "What is Maya's favorite programming language besides Rust?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention Maya's interest in Rust and her work with it, but they do not state what her favorite programming language is besides Rust."
+ },
+ {
+  "id": "P1-18",
+  "persona": "P1",
+  "type": "absent",
+  "question": "What is the name of the restaurant where Maya had lunch with Tomas's parents?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention that Maya and Tomas have a dinner reservation at Taberna Real for their anniversary, but they do not specify the name of the restaurant where they had lunch with Tomas's parents."
+ },
+ {
+  "id": "P2-01",
+  "persona": "P2",
+  "type": "fact",
+  "question": "What mouse did I buy to improve precision for pixel-perfect puzzle alignment?",
+  "reference": "Logitech MX Master 3S",
+  "events": [
+   "E02"
+  ],
+  "sessions": [
+   4
+  ],
+  "check": "In session 4, the user explicitly mentions the 'MX Master 3S' and its responsiveness for aligning puzzle pieces within a single pixel."
+ },
+ {
+  "id": "P2-02",
+  "persona": "P2",
+  "type": "fact",
+  "question": "Which library did I initially integrate for UI text before deciding to replace it?",
+  "reference": "Godot Dialog",
+  "events": [
+   "E05"
+  ],
+  "sessions": [
+   5
+  ],
+  "check": "In session 5, the user explicitly states, 'I integrated the 'Godot Dialog' library on 2026-03-04... I think I should replace it with 'GDScript-FMT' for better performance.'"
+ },
+ {
+  "id": "P2-03",
+  "persona": "P2",
+  "type": "fact",
+  "question": "What specific bug did I find when testing the Boss Puzzle in Level 5?",
+  "reference": "collision detection bug where the player gets stuck in the wall when rewinding too fast",
+  "events": [
+   "E23"
+  ],
+  "sessions": [
+   19
+  ],
+  "check": "In session 19, the user explicitly states: 'I found a collision detection bug where the player gets stuck in the wall when rewinding too fast.'"
+ },
+ {
+  "id": "P2-04",
+  "persona": "P2",
+  "type": "fact",
+  "question": "Where did I take my daughter Lea for her birthday?",
+  "reference": "Leipzig Zoo",
+  "events": [
+   "E04"
+  ],
+  "sessions": [
+   5
+  ],
+  "check": "In session 5, the user explicitly states: 'I took Lea to the Leipzig Zoo for her birthday on 2026-03-03.'"
+ },
+ {
+  "id": "P2-05",
+  "persona": "P2",
+  "type": "fact",
+  "question": "What did I purchase from eBay Kleinanzeigen to test the game's portability potential?",
+  "reference": "second-hand Nintendo Switch Lite",
+  "events": [
+   "E16"
+  ],
+  "sessions": [
+   13
+  ],
+  "check": "The user explicitly states in session 13 that they found a second-hand Nintendo Switch Lite on eBay Kleinanzeigen to test portability."
+ },
+ {
+  "id": "P2-06",
+  "persona": "P2",
+  "type": "multi",
+  "question": "How much did I spend on the mouse and the premium AI coding assistant plan combined?",
+  "reference": "129.98 EUR",
+  "events": [
+   "E02",
+   "E08"
+  ],
+  "sessions": [
+   4,
+   8
+  ],
+  "check": "The mouse cost 99.99 EUR (Session 4) and the premium AI coding assistant plan cost 29.99 EUR (Session 8). Combined, they equal 129.98 EUR."
+ },
+ {
+  "id": "P2-07",
+  "persona": "P2",
+  "type": "multi",
+  "question": "Which two events involved visits to Leipzig music or performance venues?",
+  "reference": "Leipzig Opera House and Musikschule Leipzig",
+  "events": [
+   "E24",
+   "E38"
+  ],
+  "sessions": [
+   20,
+   34
+  ],
+  "check": "Session 20 mentions a visit to the Leipzig Opera House for a performance of 'The Nutcracker', and Session 34 mentions Lea's piano recital at Musikschule Leipzig."
+ },
+ {
+  "id": "P2-08",
+  "persona": "P2",
+  "type": "multi",
+  "question": "What was the progression of the save system implementation from its initial failure to the final fix?",
+  "reference": "ConfigFile failed to serialize Vector2, so I switched to a custom JSON serializer",
+  "events": [
+   "E09",
+   "E11"
+  ],
+  "sessions": [
+   9,
+   10
+  ],
+  "check": "The sessions describe a progression where the user first tried using `ConfigFile` (which failed to handle `Vector2` types natively, requiring manual string conversion), and then switched to a custom JSON serializer to handle complex types more robustly."
+ },
+ {
+  "id": "P2-09",
+  "persona": "P2",
+  "type": "multi",
+  "question": "Who did I meet at the indie dev meetup and what feedback did they provide later?",
+  "reference": "Anna Vogel, who reported the Time Rewind mechanic was confusing in Level 3",
+  "events": [
+   "E18",
+   "E39"
+  ],
+  "sessions": [
+   16,
+   35
+  ],
+  "check": "Session 35 explicitly states that Anna Vogel mentioned in a playtest on 2026-03-21 that the 'Time Rewind' mechanic was confusing in Level 3."
+ },
+ {
+  "id": "P2-10",
+  "persona": "P2",
+  "type": "now",
+  "question": "How is the time bonus for the star rating calculated now?",
+  "reference": "integer arithmetic, since 2026-03-17",
+  "events": [
+   "E31"
+  ],
+  "sessions": [
+   26
+  ],
+  "check": "The session confirms the switch to integer arithmetic for the star rating calculation to fix jittering, and the user mentions this is a fix they previously implemented on 2026-03-17."
+ },
+ {
+  "id": "P2-11",
+  "persona": "P2",
+  "type": "now",
+  "question": "How is the particle system optimized now to prevent flickering?",
+  "reference": "static particle texture atlas, since 2026-03-09",
+  "events": [
+   "E15"
+  ],
+  "sessions": [
+   13
+  ],
+  "check": "In session 13, the user states they implemented the atlas switch and the flickering issue is resolved."
+ },
+ {
+  "id": "P2-12",
+  "persona": "P2",
+  "type": "now",
+  "question": "What hint system logic is currently active in the game?",
+  "reference": "hand-written hint templates for Levels 1-3, since 2026-03-11",
+  "events": [
+   "E19"
+  ],
+  "sessions": [
+   16
+  ],
+  "check": "The sessions confirm that the user replaced the AI logic with hand-written hint templates for Levels 1-3 to ensure precise hints for the tutorial levels."
+ },
+ {
+  "id": "P2-13",
+  "persona": "P2",
+  "type": "when",
+  "question": "When did I fix the collision bug in the Boss Puzzle?",
+  "reference": "2026-03-14",
+  "events": [
+   "E25"
+  ],
+  "sessions": [
+   20
+  ],
+  "check": "The assistant explicitly states in the final turn that the key technical achievement (fixing the collision bug) occurred on 2026-03-14."
+ },
+ {
+  "id": "P2-14",
+  "persona": "P2",
+  "type": "when",
+  "question": "When did I switch to integer arithmetic for the star rating?",
+  "reference": "2026-03-17",
+  "events": [
+   "E31"
+  ],
+  "sessions": [
+   26
+  ],
+  "check": "The user mentions in session 26 that they remember fixing the issue (the jittering caused by floating-point precision in the star rating) back on 2026-03-17."
+ },
+ {
+  "id": "P2-15",
+  "persona": "P2",
+  "type": "pref",
+  "question": "What preference did I state regarding the hint system?",
+  "reference": "I replaced AI-generated hints with hand-written templates for Levels 1-3",
+  "events": [
+   "E19"
+  ],
+  "sessions": [
+   16
+  ],
+  "check": "In session 16, the user explicitly states: 'I want to replace the logic with hand-written hint templates for Levels 1-3.'"
+ },
+ {
+  "id": "P2-16",
+  "persona": "P2",
+  "type": "absent",
+  "question": "What is the name of the AI agent I worked with?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions contain several references to the user's daughter, Lea, and the user's location (Leipzig), but the AI agent's own name is never mentioned in any of the provided text."
+ },
+ {
+  "id": "P4-01",
+  "persona": "P4",
+  "type": "fact",
+  "question": "What Flutter dependency version did I update in the EcoTrack project?",
+  "reference": "3.27.0, since 2026-03-03",
+  "events": [
+   "E03"
+  ],
+  "sessions": [
+   2
+  ],
+  "check": "The session explicitly states that the user requested to update the Flutter dependency in the 'EcoTrack' project to version 3.27.0 and confirms the update is complete."
+ },
+ {
+  "id": "P4-02",
+  "persona": "P4",
+  "type": "fact",
+  "question": "Which real estate agent did I sign a viewing appointment with?",
+  "reference": "Marco Rossi, since 2026-03-02",
+  "events": [
+   "E01"
+  ],
+  "sessions": [
+   1
+  ],
+  "check": "Session 1 explicitly states that the viewing appointment is with Marco Rossi."
+ },
+ {
+  "id": "P4-03",
+  "persona": "P4",
+  "type": "fact",
+  "question": "What was the cost of the Samsung Galaxy S25 Ultra I purchased?",
+  "reference": "€1,299.00, since 2026-03-03",
+  "events": [
+   "E04"
+  ],
+  "sessions": [
+   2
+  ],
+  "check": "In session 2, the user explicitly states they picked up the Samsung Galaxy S25 Ultra for €1,299.00."
+ },
+ {
+  "id": "P4-04",
+  "persona": "P4",
+  "type": "fact",
+  "question": "Which restaurant did I book a table at for dinner with Sofia?",
+  "reference": "Al Ponte, since 2026-03-10",
+  "events": [
+   "E14"
+  ],
+  "sessions": [
+   9
+  ],
+  "check": "The user explicitly mentions booking a table at 'Al Ponte' for dinner with Sofia in session 9."
+ },
+ {
+  "id": "P4-05",
+  "persona": "P4",
+  "type": "fact",
+  "question": "What is the limit on the mortgage pre-approval letter I received?",
+  "reference": "€280,000, since 2026-03-26",
+  "events": [
+   "E30"
+  ],
+  "sessions": [
+   26
+  ],
+  "check": "The session explicitly states that the mortgage pre-approval letter from Intesa Sanpaolo was delivered on 2026-03-26 and the approved limit is €280,000."
+ },
+ {
+  "id": "P4-06",
+  "persona": "P4",
+  "type": "fact",
+  "question": "Which mechanical keyboard did I buy for my home office?",
+  "reference": "Keychron Q1 Pro, since 2026-03-17",
+  "events": [
+   "E21"
+  ],
+  "sessions": [
+   16
+  ],
+  "check": "In session 16, the user states they just finished setting up their new Keychron Q1 Pro."
+ },
+ {
+  "id": "P4-07",
+  "persona": "P4",
+  "type": "multi",
+  "question": "What is the current deadline for the FinTechFlow beta release, and how does it compare to the original deadline?",
+  "reference": "The current deadline is March 25, which is 10 days later than the original March 15 deadline",
+  "events": [
+   "E11",
+   "E24"
+  ],
+  "sessions": [
+   7,
+   21
+  ],
+  "check": "Session 21 states the beta release deadline was moved to March 25, and Session 7 mentions the deadline was previously moved from March 15 to March 20, which aligns with the reference's comparison of the current and original deadlines."
+ },
+ {
+  "id": "P4-08",
+  "persona": "P4",
+  "type": "multi",
+  "question": "What was the cause of the rejection of my FinTechFlow pull request, and what did I do to fix it?",
+  "reference": "The rejection was due to unit test coverage dropping below 80%, which I fixed by writing 15 new unit tests to raise coverage to 85%",
+  "events": [
+   "E20",
+   "E22"
+  ],
+  "sessions": [
+   15,
+   17
+  ],
+  "check": "In session 15, the assistant states the rejection was because coverage dropped below 80% (specifically 78.4%) and the user later confirms they wrote tests to reach 82.1%. In session 17, the user explicitly states, 'I wrote 15 new unit tests for the 'FinTechFlow' payment gateway, raising coverage to 85%.'"
+ },
+ {
+  "id": "P4-09",
+  "persona": "P4",
+  "type": "multi",
+  "question": "Which library caused a memory leak in EcoTrack, and what version resolved it?",
+  "reference": "The fl_chart library version 0.66.2 caused the leak, which was resolved by upgrading to version 0.67.0",
+  "events": [
+   "E13",
+   "E15"
+  ],
+  "sessions": [
+   9,
+   10
+  ],
+  "check": "Session 9 identifies fl_chart version 0.66.2 as the cause of the leak in EcoTrack, and Session 10 confirms that upgrading to version 0.67.0 resolved the issue."
+ },
+ {
+  "id": "P4-10",
+  "persona": "P4",
+  "type": "now",
+  "question": "What is the current deadline for the FinTechFlow beta release?",
+  "reference": "March 25, replacing the previous March 20 deadline",
+  "events": [
+   "E24",
+   "E11"
+  ],
+  "sessions": [
+   7,
+   21
+  ],
+  "check": "Session 21 explicitly states that the beta release deadline was moved to March 25."
+ },
+ {
+  "id": "P4-11",
+  "persona": "P4",
+  "type": "now",
+  "question": "What is the current unit test coverage for the FinTechFlow payment gateway?",
+  "reference": "85%, replacing the previous state where coverage dropped below 80%",
+  "events": [
+   "E22",
+   "E20"
+  ],
+  "sessions": [
+   15,
+   17
+  ],
+  "check": "In session 17, the assistant confirms that the overall module coverage for the FinTechFlow Payment Gateway is 85% after the user writes 15 new unit tests."
+ },
+ {
+  "id": "P4-12",
+  "persona": "P4",
+  "type": "now",
+  "question": "What is the current status of the Android 14 crash bug in HealthApp?",
+  "reference": "It is fixed by patching the android:exported attribute, replacing the reported critical bug",
+  "events": [
+   "E08",
+   "E05"
+  ],
+  "sessions": [
+   3,
+   5
+  ],
+  "check": "In session 5, the user confirms they pushed a hotfix for the HealthApp crash on Android 14, and the assistant confirms the crash was resolved by patching the 'android:exported' attribute in the manifest file."
+ },
+ {
+  "id": "P4-13",
+  "persona": "P4",
+  "type": "now",
+  "question": "What is the current version of fl_chart in the EcoTrack project?",
+  "reference": "0.67.0, replacing the previous version 0.66.2",
+  "events": [
+   "E15",
+   "E13"
+  ],
+  "sessions": [
+   9,
+   10
+  ],
+  "check": "Session 10 confirms that fl_chart was upgraded to version 0.67.0 on 2026-03-11 to resolve a memory leak."
+ },
+ {
+  "id": "P4-14",
+  "persona": "P4",
+  "type": "when",
+  "question": "When did I pay the first month's rent to my landlord?",
+  "reference": "2026-03-09",
+  "events": [
+   "E12"
+  ],
+  "sessions": [
+   7
+  ],
+  "check": "The user states they paid the rent 'today' and the assistant records the date in the finances.json as 2026-03-09."
+ },
+ {
+  "id": "P4-15",
+  "persona": "P4",
+  "type": "pref",
+  "question": "What is my preference for improving my home office ergonomics?",
+  "reference": "I bought a mechanical keyboard to improve ergonomics",
+  "events": [
+   "E21"
+  ],
+  "sessions": [
+   16
+  ],
+  "check": "In session 16, the user mentions they just finished setting up their new Keychron Q1 Pro keyboard and says 'My wrists are thanking me', and later refers to it as a 'new keyboard' for repetitive work, which aligns with the reference answer regarding improving ergonomics."
+ },
+ {
+  "id": "P4-16",
+  "persona": "P4",
+  "type": "absent",
+  "question": "What is my favorite programming language?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions contain information about the user's projects (FinTechFlow, EcoTrack, HealthApp, etc.), their financial status, and their real estate interests, but they never mention the user's favorite programming language."
+ },
+ {
+  "id": "P4-17",
+  "persona": "P4",
+  "type": "absent",
+  "question": "What is the name of my cat?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions contain information about the user's name (Luca), his clients, his financial status, and his property search, but they never mention the name of his cat."
+ },
+ {
+  "id": "P6-01",
+  "persona": "P6",
+  "type": "fact",
+  "question": "What library did I choose for my thesis model after benchmarking it on the Kaggle credit card fraud dataset?",
+  "reference": "XGBoost",
+  "events": [
+   "E04"
+  ],
+  "sessions": [
+   4
+  ],
+  "check": "In session 4, the user explicitly states: 'Yesterday, after benchmarking on the Kaggle credit card fraud dataset, I decided to go with the 'XGBoost' library over 'RandomForest'."
+ },
+ {
+  "id": "P6-02",
+  "persona": "P6",
+  "type": "fact",
+  "question": "Who is my thesis supervisor?",
+  "reference": "Dr. Ama Osei",
+  "events": [
+   "E03"
+  ],
+  "sessions": [
+   3
+  ],
+  "check": "In session 3, the user refers to Dr. Ama Osei as 'her' when discussing a meeting she scheduled and the assistant addresses the draft email to 'Dear Dr. Osei', confirming her role in relation to the user's thesis progress review."
+ },
+ {
+  "id": "P6-03",
+  "persona": "P6",
+  "type": "fact",
+  "question": "What phone did I buy to replace my cracked iPhone 13?",
+  "reference": "Samsung Galaxy S24 Ultra",
+  "events": [
+   "E01"
+  ],
+  "sessions": [
+   1
+  ],
+  "check": "In session 1, the user explicitly states: 'I bought it yesterday... To replace my cracked iPhone 13.' referring to the Samsung Galaxy S24 Ultra."
+ },
+ {
+  "id": "P6-04",
+  "persona": "P6",
+  "type": "fact",
+  "question": "Which library did I install to generate SHAP values for feature importance analysis?",
+  "reference": "shap",
+  "events": [
+   "E20"
+  ],
+  "sessions": [
+   15
+  ],
+  "check": "In session 15, the user explicitly states, 'I installed the 'shap' library via pip yesterday' to perform SHAP analysis."
+ },
+ {
+  "id": "P6-05",
+  "persona": "P6",
+  "type": "fact",
+  "question": "What was the cost of my dentist appointment?",
+  "reference": "800 GHS",
+  "events": [
+   "E13"
+  ],
+  "sessions": [
+   9
+  ],
+  "check": "In session 9, the user states that the tooth filling with Dr. Kwame Mensah cost 800 GHS."
+ },
+ {
+  "id": "P6-06",
+  "persona": "P6",
+  "type": "fact",
+  "question": "Which library did I use to implement the Isolation Forest baseline model?",
+  "reference": "scikit-learn",
+  "events": [
+   "E37"
+  ],
+  "sessions": [
+   36
+  ],
+  "check": "In session 36, the assistant explicitly states that the Isolation Forest implementation 'uses the 'scikit-learn' library as expected' and provides code showing 'from sklearn.ensemble import IsolationForest'."
+ },
+ {
+  "id": "P6-07",
+  "persona": "P6",
+  "type": "multi",
+  "question": "What was the model's recall before I adjusted the threshold, and what is the new threshold?",
+  "reference": "The recall was 65%, and the new threshold is 0.3",
+  "events": [
+   "E23",
+   "E24"
+  ],
+  "sessions": [
+   18,
+   19
+  ],
+  "check": "Session 18 states the model's recall was 65% (from the log file) and Session 19 confirms the threshold was adjusted from 0.5 to 0.3."
+ },
+ {
+  "id": "P6-08",
+  "persona": "P6",
+  "type": "multi",
+  "question": "How much did I spend on gifts at my cousin's wedding, and how much did I spend on airtime?",
+  "reference": "I spent 200 GHS on gifts and 500 GHS on airtime",
+  "events": [
+   "E18",
+   "E16"
+  ],
+  "sessions": [
+   12,
+   14
+  ],
+  "check": "In session 14, the user states: 'I spent 200 GHS on gifts'. In session 12, the user states: 'I bought a 500 GHS airtime bundle from Vodafone yesterday'."
+ },
+ {
+  "id": "P6-09",
+  "persona": "P6",
+  "type": "multi",
+  "question": "What was the precision rate of the LightGBM model, and what library was used for the Isolation Forest baseline?",
+  "reference": "The precision rate was 92%, and the library used was scikit-learn",
+  "events": [
+   "E17",
+   "E37"
+  ],
+  "sessions": [
+   13,
+   36
+  ],
+  "check": "Session 13 states the LightGBM model achieved a 92% precision rate (at threshold 0.5), and Session 36 confirms the Isolation Forest implementation uses the 'scikit-learn' library."
+ },
+ {
+  "id": "P6-10",
+  "persona": "P6",
+  "type": "now",
+  "question": "What data processing library does my thesis project use now?",
+  "reference": "polars, since 2026-03-06",
+  "events": [
+   "E09",
+   "E08"
+  ],
+  "sessions": [
+   7
+  ],
+  "check": "In session 7, the user states they switched the data processing library from 'pandas' to 'polars' due to memory constraints, and the assistant provides code using 'polars'."
+ },
+ {
+  "id": "P6-11",
+  "persona": "P6",
+  "type": "now",
+  "question": "What backend does my production-ready model layer use now?",
+  "reference": "LightGBM, since 2026-03-11",
+  "events": [
+   "E15",
+   "E14"
+  ],
+  "sessions": [
+   10,
+   11
+  ],
+  "check": "In session 11, the user explicitly states: 'I replaced the 'TensorFlow' backend with 'LightGBM' for the production-ready model layer. This happened on 2026-03-11'."
+ },
+ {
+  "id": "P6-12",
+  "persona": "P6",
+  "type": "now",
+  "question": "What classification threshold does my thesis model use now?",
+  "reference": "0.3, since 2026-03-19",
+  "events": [
+   "E24",
+   "E23"
+  ],
+  "sessions": [
+   18,
+   19
+  ],
+  "check": "In session 19, the assistant confirms that on 2026-03-19, the classification threshold was adjusted from 0.5 to 0.3, and the user subsequently agrees to lock in this change."
+ },
+ {
+  "id": "P6-13",
+  "persona": "P6",
+  "type": "when",
+  "question": "When did I submit the final thesis draft?",
+  "reference": "2026-03-27",
+  "events": [
+   "E33"
+  ],
+  "sessions": [
+   32
+  ],
+  "check": "The user explicitly states in session 32: 'I submitted the final thesis draft to Dr. Ama Osei via email at 5:00 PM on 2026-03-27.'"
+ },
+ {
+  "id": "P6-14",
+  "persona": "P6",
+  "type": "when",
+  "question": "When did I visit the Cape Coast Castle?",
+  "reference": "2026-04-08",
+  "events": [
+   "E43"
+  ],
+  "sessions": [
+   39
+  ],
+  "check": "The user explicitly states in session 39: 'The visit was on 2026-04-08.'"
+ },
+ {
+  "id": "P6-15",
+  "persona": "P6",
+  "type": "when",
+  "question": "When did I book the gym membership?",
+  "reference": "2026-03-05",
+  "events": [
+   "E07"
+  ],
+  "sessions": [
+   6
+  ],
+  "check": "The session contains a synthetic transaction entry for the gym membership with the date '2026-03-05'."
+ },
+ {
+  "id": "P6-16",
+  "persona": "P6",
+  "type": "pref",
+  "question": "What preference did I state regarding the data processing library?",
+  "reference": "I switched from pandas to polars to handle memory constraints efficiently",
+  "events": [
+   "E09"
+  ],
+  "sessions": [
+   7
+  ],
+  "check": "In session 7, the user explicitly states: 'I switched the data processing library from 'pandas' to 'polars' to handle memory constraints efficiently.'"
+ },
+ {
+  "id": "P6-17",
+  "persona": "P6",
+  "type": "absent",
+  "question": "What is the name of the hotel where I stayed in Cape Coast?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions contain information about various locations (East Legon, Accra, Osu, La General Hospital, Skybar 25, Accra International Conference Centre), but there is no mention of a hotel name in Cape Coast."
+ },
+ {
+  "id": "P6-18",
+  "persona": "P6",
+  "type": "absent",
+  "question": "What is my girlfriend's last name?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention the user's name (Daniel Mensah) and his girlfriend's name (Akua Mensah), but they do not contain her last name."
+ },
+ {
+  "id": "P7-01",
+  "persona": "P7",
+  "type": "fact",
+  "question": "What specific critical bug did I discover in rolldown version 0.15.0 that forced me to revert to esbuild?",
+  "reference": "a critical bug with HMR in dev mode",
+  "events": [
+   "E07"
+  ],
+  "sessions": [
+   7
+  ],
+  "check": "In session 7, the user explicitly states: 'rolldown version 0.15.0 had a critical bug with HMR in dev mode.'"
+ },
+ {
+  "id": "P7-02",
+  "persona": "P7",
+  "type": "fact",
+  "question": "Which contributor's PR did I merge that fixed a memory leak in the img-optimize plugin for WebP formats?",
+  "reference": "Lin Wei",
+  "events": [
+   "E13"
+  ],
+  "sessions": [
+   12
+  ],
+  "check": "In session 12, the user states: 'I remember merging PR #415 from developer Lin Wei yesterday, which fixed a memory leak in the img-optimize plugin for WebP formats'."
+ },
+ {
+  "id": "P7-03",
+  "persona": "P7",
+  "type": "fact",
+  "question": "What was the cost of the dentist appointment I attended on March 10th?",
+  "reference": "12,000 JPY",
+  "events": [
+   "E10"
+  ],
+  "sessions": [
+   9
+  ],
+  "check": "The user explicitly states in session 9 that they paid 12,000 JPY for a dentist appointment on 2026-03-10."
+ },
+ {
+  "id": "P7-04",
+  "persona": "P7",
+  "type": "fact",
+  "question": "Which maintainer did I tag in Issue #891 regarding the rolldown HMR crash?",
+  "reference": "Arunoda Susiripala",
+  "events": [
+   "E09"
+  ],
+  "sessions": [
+   8
+  ],
+  "check": "In session 8, the user explicitly instructs the assistant to 'Tag Arunoda Susiripala' in relation to Issue #891, and the assistant's drafted issue body includes '@Arunoda-Susiripala'."
+ },
+ {
+  "id": "P7-05",
+  "persona": "P7",
+  "type": "fact",
+  "question": "Which CVE was fixed in the template engine in the published Astral v11.5.0 release?",
+  "reference": "CVE-2026-1024",
+  "events": [
+   "E20"
+  ],
+  "sessions": [
+   19
+  ],
+  "check": "Session 19 explicitly states that Astral v11.5.0 includes a security fix for CVE-2026-1024 in the template engine's `unescape` function."
+ },
+ {
+  "id": "P7-06",
+  "persona": "P7",
+  "type": "fact",
+  "question": "What was the total cost of the lunch I had with my parents at the Izakaya in Tennozu?",
+  "reference": "6,500 JPY",
+  "events": [
+   "E26"
+  ],
+  "sessions": [
+   24
+  ],
+  "check": "In session 24, the user explicitly states: 'I had lunch with my parents at an Izakaya in Tennozu for 6,500 JPY total'"
+ },
+ {
+  "id": "P7-07",
+  "persona": "P7",
+  "type": "fact",
+  "question": "Which version of rolldown did the team confirm had fixed the CSS scoping bug?",
+  "reference": "0.17.0-beta.1",
+  "events": [
+   "E40"
+  ],
+  "sessions": [
+   37
+  ],
+  "check": "In session 37, the user explicitly states that Hana Kobayashi received confirmation that the CSS scoping bug was fixed in version 0.17.0-beta.1."
+ },
+ {
+  "id": "P7-08",
+  "persona": "P7",
+  "type": "multi",
+  "question": "Comparing the two major bundler switches, which version of rolldown was initially found to have the HMR bug, and which version was later confirmed to have fixed the CSS scoping bug?",
+  "reference": "0.15.0 had the HMR bug, and 0.17.0-beta.1 fixed the CSS scoping bug",
+  "events": [
+   "E07",
+   "E40"
+  ],
+  "sessions": [
+   7,
+   37
+  ],
+  "check": "Session 7 states that rolldown version 0.15.0 had a critical bug with HMR, and Session 37 states that the CSS scoping bug was fixed in version 0.17.0-beta.1."
+ },
+ {
+  "id": "P7-09",
+  "persona": "P7",
+  "type": "multi",
+  "question": "What was the sequence of events regarding the rolldown HMR bug: which issue did I file, and which event later resolved the status of that issue?",
+  "reference": "I filed Issue #891, which was resolved when the team confirmed the bug was fixed in version 0.16.0-alpha.3",
+  "events": [
+   "E09",
+   "E18"
+  ],
+  "sessions": [
+   8,
+   16
+  ],
+  "check": "Session 8 shows the user filing Issue #891 regarding an HMR crash, and Session 16 confirms the issue was resolved when the team confirmed the bug was fixed in version 0.16.0-alpha.3."
+ },
+ {
+  "id": "P7-10",
+  "persona": "P7",
+  "type": "multi",
+  "question": "What were the two different costs associated with my new apartment deposit and the monthly gym membership I paid for in April?",
+  "reference": "25,000 JPY for the apartment deposit and 15,000 JPY for the gym membership",
+  "events": [
+   "E42",
+   "E29"
+  ],
+  "sessions": [
+   27,
+   40
+  ],
+  "check": "Session 40 confirms the apartment deposit was 25,000 JPY and Session 27 confirms the gym membership was 15,000 JPY."
+ },
+ {
+  "id": "P7-11",
+  "persona": "P7",
+  "type": "now",
+  "question": "What is the current status of the rolldown integration in my src/bundler/rolldown.ts file?",
+  "reference": "It has a workaround implemented to manually scope CSS classes, bypassing the bug",
+  "events": [
+   "E37",
+   "E33"
+  ],
+  "sessions": [
+   31,
+   38
+  ],
+  "check": "In session 38, the assistant confirms that a workaround was implemented to manually scope CSS classes to bypass a bug when using rolldown."
+ },
+ {
+  "id": "P7-12",
+  "persona": "P7",
+  "type": "now",
+  "question": "What is the current allowed version of rolldown in my package.json for Astral v12?",
+  "reference": "0.17.0-beta.1 as an optional peer dependency",
+  "events": [
+   "E41",
+   "E40"
+  ],
+  "sessions": [
+   37,
+   38
+  ],
+  "check": "Session 38 explicitly states that the user wants to update the package.json to allow rolldown version 0.17.0-beta.1 as an optional peer dependency for Astral v12, and the assistant confirms this change has been made."
+ },
+ {
+  "id": "P7-13",
+  "persona": "P7",
+  "type": "now",
+  "question": "What is the current release status of the v12 architecture proposal?",
+  "reference": "The final review is complete and the kickoff meeting is scheduled for 2026-04-20",
+  "events": [
+   "E43",
+   "E22"
+  ],
+  "sessions": [
+   20,
+   40
+  ],
+  "check": "In session 40, the assistant states that the final review of the v12 architecture proposal is complete and the status is now 'Approved', and the kickoff meeting is scheduled for 2026-04-20."
+ },
+ {
+  "id": "P7-14",
+  "persona": "P7",
+  "type": "when",
+  "question": "On what date did I purchase the new 2026 MacBook Pro M4?",
+  "reference": "2026-03-02",
+  "events": [
+   "E01"
+  ],
+  "sessions": [
+   1
+  ],
+  "check": "In session 1, the user explicitly states, 'since I bought the laptop today, 2026-03-02' and later confirms 'Since I purchased the new MacBook Pro M4 for 348,000 JPY today'."
+ },
+ {
+  "id": "P7-15",
+  "persona": "P7",
+  "type": "when",
+  "question": "When did I publish Astral v11.5.0 to npm and GitHub?",
+  "reference": "2026-03-20",
+  "events": [
+   "E20"
+  ],
+  "sessions": [
+   19
+  ],
+  "check": "The session states that the user instructed to add a section for v11.5.0 dated 2026-03-20 to the changelog, and the assistant confirmed updating the changelog with that date."
+ },
+ {
+  "id": "P7-16",
+  "persona": "P7",
+  "type": "when",
+  "question": "On what date did I celebrate my 28th birthday?",
+  "reference": "2026-04-01",
+  "events": [
+   "E32"
+  ],
+  "sessions": [
+   30
+  ],
+  "check": "The assistant explicitly states in session 30 that the user's 28th birthday was celebrated on 2026-04-01."
+ },
+ {
+  "id": "P7-17",
+  "persona": "P7",
+  "type": "pref",
+  "question": "What preference did I state regarding the bundler for the upcoming v12 release?",
+  "reference": "I planned to switch the default bundler back to rolldown",
+  "events": [
+   "E22"
+  ],
+  "sessions": [
+   20
+  ],
+  "check": "In session 20, the user explicitly states: 'I want to switch the default bundler back to `rolldown` now that version 0.16.0 is stable.'"
+ },
+ {
+  "id": "P7-18",
+  "persona": "P7",
+  "type": "absent",
+  "question": "What is the name of the coffee shop I visited in Namba after buying the Nintendo Switch?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention the user bought a 2026 limited-edition Nintendo Switch 2 Pro Controller at Don Quijote in Namba, but they do not mention visiting a coffee shop after buying a Nintendo Switch."
+ },
+ {
+  "id": "P7-19",
+  "persona": "P7",
+  "type": "absent",
+  "question": "Which specific version of the a11y plugin did I review in PR #412?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention PR #412 being submitted by Kenji Sato and containing updates to TypeScript definition files, but they do not specify which version of the a11y plugin was reviewed in that PR."
+ },
+ {
+  "id": "P8-01",
+  "persona": "P8",
+  "type": "fact",
+  "question": "What database did the team switch to for the soil sensor module?",
+  "reference": "TimescaleDB",
+  "events": [
+   "E12"
+  ],
+  "sessions": [
+   10
+  ],
+  "check": "The user mentions in session 10 that they migrated the raw sensor data to TimescaleDB last week."
+ },
+ {
+  "id": "P8-02",
+  "persona": "P8",
+  "type": "fact",
+  "question": "Who reported the critical memory leak in the image processing pipeline?",
+  "reference": "Sophie Lefèvre",
+  "events": [
+   "E03"
+  ],
+  "sessions": [
+   2
+  ],
+  "check": "In session 2, the user states 'Sophie Lefèvre flagged this as critical yesterday' regarding the memory leak in the image processing pipeline."
+ },
+ {
+  "id": "P8-03",
+  "persona": "P8",
+  "type": "fact",
+  "question": "What was the cost of Marc's new iPhone 17 Pro?",
+  "reference": "€1,299",
+  "events": [
+   "E01"
+  ],
+  "sessions": [
+   1
+  ],
+  "check": "In session 1, Marc explicitly states he picked up the new iPhone 17 Pro for €1,299."
+ },
+ {
+  "id": "P8-04",
+  "persona": "P8",
+  "type": "multi",
+  "question": "Who fixed the memory leak and what technology did they patch?",
+  "reference": "Amine Boudia patched the Rust bindings",
+  "events": [
+   "E10",
+   "E03"
+  ],
+  "sessions": [
+   2,
+   9
+  ],
+  "check": "Session 9 explicitly states that Amine Boudia patched the Rust bindings for the AI agent to resolve a memory leak."
+ },
+ {
+  "id": "P8-05",
+  "persona": "P8",
+  "type": "multi",
+  "question": "What was the final valuation agreed upon with Luc Martin and what equity stake was included?",
+  "reference": "€4.5 million valuation and 20% equity stake",
+  "events": [
+   "E44",
+   "E24"
+  ],
+  "sessions": [
+   22,
+   36
+  ],
+  "check": "Session 36 explicitly states that Luc Martin proposed a €4.5 million valuation with a 20% equity stake."
+ },
+ {
+  "id": "P8-06",
+  "persona": "P8",
+  "type": "multi",
+  "question": "Which two technologies were highlighted in the system architecture diagram presented to Luc Martin?",
+  "reference": "TimescaleDB and RabbitMQ",
+  "events": [
+   "E40",
+   "E12",
+   "E30"
+  ],
+  "sessions": [
+   10,
+   26,
+   33
+  ],
+  "check": "In session 33, the user mentions that Sophie Lefèvre presented the system architecture diagram to Luc Martin, highlighting the TimescaleDB and RabbitMQ integration."
+ },
+ {
+  "id": "P8-07",
+  "persona": "P8",
+  "type": "multi",
+  "question": "Who replaced the outdated session cookies and what did they use instead?",
+  "reference": "Sophie Lefèvre used JWT with refresh tokens",
+  "events": [
+   "E22",
+   "E16"
+  ],
+  "sessions": [
+   13,
+   21
+  ],
+  "check": "Session 21 states that Sophie Lefèvre completed the integration of the new JWT authentication module, which replaces the old session cookie logic mentioned in Session 13."
+ },
+ {
+  "id": "P8-08",
+  "persona": "P8",
+  "type": "now",
+  "question": "What is the current status of the Kubernetes cluster version after the deployment failure?",
+  "reference": "1.28, since it was reverted from 1.30",
+  "events": [
+   "E32",
+   "E20",
+   "E19",
+   "E07"
+  ],
+  "sessions": [
+   6,
+   18,
+   19,
+   27
+  ],
+  "check": "Session 19 explicitly states that the team reverted the Kubernetes cluster to version 1.28 following a deployment failure on 2026-03-13."
+ },
+ {
+  "id": "P8-09",
+  "persona": "P8",
+  "type": "now",
+  "question": "What is the current database used for the soil sensor module after the integration?",
+  "reference": "TimescaleDB, replacing PostgreSQL",
+  "events": [
+   "E12",
+   "E02"
+  ],
+  "sessions": [
+   1,
+   10
+  ],
+  "check": "Session 1 states the team decided to switch the backend database from PostgreSQL to TimescaleDB for the soil sensor module, and Session 10 confirms the migration to TimescaleDB was completed on 2026-03-09."
+ },
+ {
+  "id": "P8-10",
+  "persona": "P8",
+  "type": "now",
+  "question": "What is the current authentication method for the API gateway?",
+  "reference": "JWT with refresh tokens, replacing session cookies",
+  "events": [
+   "E22",
+   "E16"
+  ],
+  "sessions": [
+   13,
+   21
+  ],
+  "check": "Session 13 confirms that the old session cookie logic was swapped out for JWTs (specifically mentioning 'JWT with refresh token rotation' and 'JWT-strategy.ts' implementation) and Session 21 confirms the integration of the new JWT authentication module."
+ },
+ {
+  "id": "P8-11",
+  "persona": "P8",
+  "type": "now",
+  "question": "What is the current valuation agreed upon with investor Luc Martin?",
+  "reference": "€4.5 million, replacing the initial undervalued pitch",
+  "events": [
+   "E44",
+   "E24",
+   "E14",
+   "E08"
+  ],
+  "sessions": [
+   7,
+   12,
+   22,
+   36
+  ],
+  "check": "In session 22, the user states they had a successful follow-up call with Luc Martin, agreeing to a revised valuation of €4.5 million."
+ },
+ {
+  "id": "P8-12",
+  "persona": "P8",
+  "type": "when",
+  "question": "When did the team integrate the new TimescaleDB hypertables?",
+  "reference": "2026-03-09",
+  "events": [
+   "E12"
+  ],
+  "sessions": [
+   10
+  ],
+  "check": "Session 10 explicitly states that the TimescaleDB integration was completed on 2026-03-09."
+ },
+ {
+  "id": "P8-13",
+  "persona": "P8",
+  "type": "when",
+  "question": "When did Sophie Lefèvre complete the integration of the JWT authentication module?",
+  "reference": "2026-03-14",
+  "events": [
+   "E22"
+  ],
+  "sessions": [
+   21
+  ],
+  "check": "Session 21 explicitly states that Sophie Lefèvre completed the integration of the new JWT authentication module on 2026-03-14."
+ },
+ {
+  "id": "P8-14",
+  "persona": "P8",
+  "type": "when",
+  "question": "When did Marc have the successful follow-up call with Luc Martin?",
+  "reference": "2026-03-15",
+  "events": [
+   "E24"
+  ],
+  "sessions": [
+   22
+  ],
+  "check": "In session 22, Marc explicitly states, 'I had a successful follow-up call with Luc Martin... That was on 2026-03-15.'"
+ },
+ {
+  "id": "P8-15",
+  "persona": "P8",
+  "type": "pref",
+  "question": "What preference did Marc state regarding the initial investor pitch?",
+  "reference": "He rejected the pitch because it undervalued the proprietary sensor hardware by 30%",
+  "events": [
+   "E08"
+  ],
+  "sessions": [
+   7
+  ],
+  "check": "In session 7, the user (Marc) explicitly states: 'I rejected the initial pitch deck from investor Luc Martin because it undervalued the proprietary sensor hardware by 30%.'"
+ },
+ {
+  "id": "P8-16",
+  "persona": "P8",
+  "type": "absent",
+  "question": "What model of laptop does Marc use for his home office?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention Marc's new iPhone 17 Pro and his use of a 9-person team, but they never specify the model of laptop he uses for his home office."
+ },
+ {
+  "id": "P8-17",
+  "persona": "P8",
+  "type": "absent",
+  "question": "Who is Marc's primary contact at the Lyon Chamber of Commerce?",
+  "reference": "not in the sessions",
+  "events": [],
+  "sessions": [],
+  "check": "The sessions mention a tax filing workshop at the Lyon Chamber of Commerce, but they do not name a specific primary contact person there."
+ }
+]

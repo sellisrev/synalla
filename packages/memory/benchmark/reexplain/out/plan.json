@@ -1,0 +1,322 @@
+[
+ {
+  "id": "L01-S01",
+  "person": "L01",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "mortgage payment",
+  "now": "1,450 euros on the 4th",
+  "earlier": []
+ },
+ {
+  "id": "L01-S05",
+  "person": "L01",
+  "storyline": "S05",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "childcare subsidy",
+  "now": "300 euros on the 13th",
+  "earlier": []
+ },
+ {
+  "id": "L01-S14",
+  "person": "L01",
+  "storyline": "S14",
+  "pattern": "change",
+  "theme": "work",
+  "thing": "ICU ward assignment",
+  "now": "Pavillon Sud",
+  "earlier": [
+   "Pavillon Nord"
+  ]
+ },
+ {
+  "id": "L02-S01",
+  "person": "L02",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "monthly rent",
+  "now": "950 GBP",
+  "earlier": []
+ },
+ {
+  "id": "L02-S10",
+  "person": "L02",
+  "storyline": "S10",
+  "pattern": "plain",
+  "theme": "work",
+  "thing": "school start time",
+  "now": "8:45 AM",
+  "earlier": []
+ },
+ {
+  "id": "L02-S13",
+  "person": "L02",
+  "storyline": "S13",
+  "pattern": "change",
+  "theme": "hobbies",
+  "thing": "choir rehearsal schedule",
+  "now": "Thursdays at 7:00 PM",
+  "earlier": [
+   "Tuesdays at 7:30 PM"
+  ]
+ },
+ {
+  "id": "L03-S02",
+  "person": "L03",
+  "storyline": "S02",
+  "pattern": "plain",
+  "theme": "people",
+  "thing": "son's school",
+  "now": "IES Pelayo",
+  "earlier": []
+ },
+ {
+  "id": "L03-S08",
+  "person": "L03",
+  "storyline": "S08",
+  "pattern": "plain",
+  "theme": "travel",
+  "thing": "weekly market",
+  "now": "Mercado Central",
+  "earlier": []
+ },
+ {
+  "id": "L03-S16",
+  "person": "L03",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "travel",
+  "thing": "train station",
+  "now": "Avenida del Puerto",
+  "earlier": [
+   "Joaquín Sorolla"
+  ]
+ },
+ {
+  "id": "L04-S01",
+  "person": "L04",
+  "storyline": "S01",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "next diabetes check-up",
+  "now": "2026-04-02",
+  "earlier": []
+ },
+ {
+  "id": "L04-S03",
+  "person": "L04",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "weekly grocery shopping",
+  "now": "Biedronka on Dąbrowskiego",
+  "earlier": []
+ },
+ {
+  "id": "L04-S16",
+  "person": "L04",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "work",
+  "thing": "garden maintenance day",
+  "now": "Sunday afternoons",
+  "earlier": [
+   "Saturday mornings"
+  ]
+ },
+ {
+  "id": "L05-S03",
+  "person": "L05",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "art supply supplier",
+  "now": "Yongsan Electronics Market",
+  "earlier": []
+ },
+ {
+  "id": "L05-S06",
+  "person": "L05",
+  "storyline": "S06",
+  "pattern": "plain",
+  "theme": "people",
+  "thing": "studio critique partner",
+  "now": "Min-jun Kim",
+  "earlier": []
+ },
+ {
+  "id": "L05-S16",
+  "person": "L05",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "hobbies",
+  "thing": "weekend hiking trail",
+  "now": "Bukhansan Peak",
+  "earlier": [
+   "Namsan Trail"
+  ]
+ },
+ {
+  "id": "L06-S03",
+  "person": "L06",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "admin",
+  "thing": "tax filing deadline",
+  "now": "2026-03-23",
+  "earlier": []
+ },
+ {
+  "id": "L06-S08",
+  "person": "L06",
+  "storyline": "S08",
+  "pattern": "plain",
+  "theme": "shopping",
+  "thing": "camera strap purchase",
+  "now": "2026-03-20",
+  "earlier": []
+ },
+ {
+  "id": "L06-S16",
+  "person": "L06",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "money",
+  "thing": "gear insurance premium",
+  "now": "950 ZAR",
+  "earlier": [
+   "800 ZAR"
+  ]
+ },
+ {
+  "id": "L07-S03",
+  "person": "L07",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "travel",
+  "thing": "flight to Lyon",
+  "now": "Air France AF7204",
+  "earlier": []
+ },
+ {
+  "id": "L07-S04",
+  "person": "L07",
+  "storyline": "S04",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "monthly apartment rent",
+  "now": "1450 euros",
+  "earlier": []
+ },
+ {
+  "id": "L07-S12",
+  "person": "L07",
+  "storyline": "S12",
+  "pattern": "change",
+  "theme": "people",
+  "thing": "regular massage therapist",
+  "now": "Marcus Klein",
+  "earlier": [
+   "Elena Vogel"
+  ]
+ },
+ {
+  "id": "L08-S07",
+  "person": "L08",
+  "storyline": "S07",
+  "pattern": "plain",
+  "theme": "family",
+  "thing": "brother's birthday",
+  "now": "1970-09-15",
+  "earlier": []
+ },
+ {
+  "id": "L08-S09",
+  "person": "L08",
+  "storyline": "S09",
+  "pattern": "plain",
+  "theme": "money",
+  "thing": "bank account interest rate",
+  "now": "4.5% annual",
+  "earlier": []
+ },
+ {
+  "id": "L08-S14",
+  "person": "L08",
+  "storyline": "S14",
+  "pattern": "change",
+  "theme": "travel",
+  "thing": "regular taxi service",
+  "now": "Uber Business",
+  "earlier": [
+   "Radio Taxi 456"
+  ]
+ },
+ {
+  "id": "L09-S09",
+  "person": "L09",
+  "storyline": "S09",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "annual physical appointment",
+  "now": "2026-04-15",
+  "earlier": []
+ },
+ {
+  "id": "L09-S03",
+  "person": "L09",
+  "storyline": "S03",
+  "pattern": "plain",
+  "theme": "hobbies",
+  "thing": "running club meeting",
+  "now": "2026-04-05",
+  "earlier": []
+ },
+ {
+  "id": "L09-S16",
+  "person": "L09",
+  "storyline": "S16",
+  "pattern": "change",
+  "theme": "family",
+  "thing": "father weekend visit",
+  "now": "2026-03-21",
+  "earlier": [
+   "2026-03-12"
+  ]
+ },
+ {
+  "id": "L10-S05",
+  "person": "L10",
+  "storyline": "S05",
+  "pattern": "plain",
+  "theme": "health",
+  "thing": "annual health checkup",
+  "now": "Apollo Hospitals Jayanagar",
+  "earlier": []
+ },
+ {
+  "id": "L10-S06",
+  "person": "L10",
+  "storyline": "S06",
+  "pattern": "plain",
+  "theme": "home",
+  "thing": "home internet provider",
+  "now": "Airtel Xstream Fiber",
+  "earlier": []
+ },
+ {
+  "id": "L10-S13",
+  "person": "L10",
+  "storyline": "S13",
+  "pattern": "change",
+  "theme": "home",
+  "thing": "home security system",
+  "now": "Vimala Smart Lock",
+  "earlier": [
+   "Honeywell Smart Lock"
+  ]
+ }
+]

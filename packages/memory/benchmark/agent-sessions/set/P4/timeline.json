@@ -1,0 +1,319 @@
+{
+ "events": [
+  {
+   "id": "E01",
+   "date": "2026-03-02",
+   "kind": "life",
+   "fact": "Luca Bianchi signed a viewing appointment with real estate agent Marco Rossi at 18:30 for a 2-bedroom apartment in the San Salvario district.",
+   "replaces": null
+  },
+  {
+   "id": "E02",
+   "date": "2026-03-02",
+   "kind": "project",
+   "fact": "For the client 'FinTechFlow', Luca decided to migrate the authentication module from Auth0 to Supabase Auth to reduce monthly costs.",
+   "replaces": null
+  },
+  {
+   "id": "E03",
+   "date": "2026-03-03",
+   "kind": "project",
+   "fact": "Luca updated the Flutter dependency in the 'EcoTrack' project to version 3.27.0 using the AI assistant to resolve a compiler warning.",
+   "replaces": null
+  },
+  {
+   "id": "E04",
+   "date": "2026-03-03",
+   "kind": "life",
+   "fact": "Luca purchased a new Samsung Galaxy S25 Ultra for €1,299.00 at the Unieuro store on Via Roma to replace his cracked iPhone 14.",
+   "replaces": null
+  },
+  {
+   "id": "E05",
+   "date": "2026-03-04",
+   "kind": "project",
+   "fact": "The client 'HealthApp' reported a critical bug where the appointment scheduler failed to load on Android 14 devices.",
+   "replaces": null
+  },
+  {
+   "id": "E06",
+   "date": "2026-03-04",
+   "kind": "life",
+   "fact": "Luca called his mother, Giulia Bianchi, at +39 011 555 0142 to confirm he would visit her for Sunday lunch.",
+   "replaces": null
+  },
+  {
+   "id": "E07",
+   "date": "2026-03-05",
+   "kind": "project",
+   "fact": "Luca and his DevOps contractor, Elena Conti, agreed to use Terraform for provisioning the AWS infrastructure for the 'FinTechFlow' backend.",
+   "replaces": null
+  },
+  {
+   "id": "E08",
+   "date": "2026-03-06",
+   "kind": "project",
+   "fact": "Luca fixed the Android 14 crash in 'HealthApp' by patching the `android:exported` attribute in the manifest file.",
+   "replaces": "E05"
+  },
+  {
+   "id": "E09",
+   "date": "2026-03-07",
+   "kind": "life",
+   "fact": "Luca attended a property viewing for a flat at Via Cernaia 45, asking the agent for the energy performance certificate (APE) number.",
+   "replaces": null
+  },
+  {
+   "id": "E10",
+   "date": "2026-03-07",
+   "kind": "project",
+   "fact": "Luca replaced the `http` package with `dio` in the 'EcoTrack' app to handle large file uploads more efficiently.",
+   "replaces": null
+  },
+  {
+   "id": "E11",
+   "date": "2026-03-08",
+   "kind": "project",
+   "fact": "The deadline for the 'FinTechFlow' beta release was moved from March 15 to March 20 by the product owner, David Chen.",
+   "replaces": null
+  },
+  {
+   "id": "E12",
+   "date": "2026-03-09",
+   "kind": "life",
+   "fact": "Luca paid the first month's rent of €1,100.00 to his landlord, Signora Verdi, via bank transfer.",
+   "replaces": null
+  },
+  {
+   "id": "E13",
+   "date": "2026-03-10",
+   "kind": "project",
+   "fact": "Luca encountered a memory leak in the 'EcoTrack' data visualization chart caused by the `fl_chart` library version 0.66.2.",
+   "replaces": null
+  },
+  {
+   "id": "E14",
+   "date": "2026-03-10",
+   "kind": "life",
+   "fact": "Luca booked a table at the restaurant 'Al Ponte' in Turin for dinner with his girlfriend, Sofia, on March 14.",
+   "replaces": null
+  },
+  {
+   "id": "E15",
+   "date": "2026-03-11",
+   "kind": "project",
+   "fact": "Luca upgraded `fl_chart` to version 0.67.0, which resolved the memory leak issue in the 'EcoTrack' project.",
+   "replaces": "E13"
+  },
+  {
+   "id": "E16",
+   "date": "2026-03-12",
+   "kind": "project",
+   "fact": "Luca implemented push notifications using Firebase Cloud Messaging for the 'HealthApp' client.",
+   "replaces": null
+  },
+  {
+   "id": "E17",
+   "date": "2026-03-13",
+   "kind": "life",
+   "fact": "Luca visited the bank Intesa Sanpaolo in Piazza Castello to discuss mortgage pre-approval for the apartment in San Salvario.",
+   "replaces": null
+  },
+  {
+   "id": "E18",
+   "date": "2026-03-14",
+   "kind": "life",
+   "fact": "Luca had dinner at 'Al Ponte' with Sofia and spent €85.00 on the meal.",
+   "replaces": null
+  },
+  {
+   "id": "E19",
+   "date": "2026-03-15",
+   "kind": "project",
+   "fact": "Luca submitted the final code review for the 'FinTechFlow' authentication module to David Chen.",
+   "replaces": null
+  },
+  {
+   "id": "E20",
+   "date": "2026-03-16",
+   "kind": "project",
+   "fact": "David Chen rejected the 'FinTechFlow' pull request because the unit test coverage dropped below 80%.",
+   "replaces": null
+  },
+  {
+   "id": "E21",
+   "date": "2026-03-17",
+   "kind": "life",
+   "fact": "Luca bought a new mechanical keyboard (Keychron Q1 Pro) for €249.00 from Amazon to improve his home office ergonomics.",
+   "replaces": null
+  },
+  {
+   "id": "E22",
+   "date": "2026-03-18",
+   "kind": "project",
+   "fact": "Luca wrote 15 new unit tests for the 'FinTechFlow' payment gateway, raising coverage to 85%.",
+   "replaces": "E20"
+  },
+  {
+   "id": "E23",
+   "date": "2026-03-19",
+   "kind": "project",
+   "fact": "Luca deployed the 'EcoTrack' app to the Google Play Console internal testing track for beta testers.",
+   "replaces": null
+  },
+  {
+   "id": "E24",
+   "date": "2026-03-20",
+   "kind": "project",
+   "fact": "The 'FinTechFlow' beta release deadline was moved again to March 25 due to a last-minute compliance audit by the client's legal team.",
+   "replaces": "E11"
+  },
+  {
+   "id": "E25",
+   "date": "2026-03-21",
+   "kind": "life",
+   "fact": "Luca visited his sister, Anna Bianchi, at her new apartment in Milan for the day.",
+   "replaces": null
+  },
+  {
+   "id": "E26",
+   "date": "2026-03-22",
+   "kind": "project",
+   "fact": "Luca integrated the Stripe SDK version 20.48.0 into the 'FinTechFlow' app for the payment module.",
+   "replaces": null
+  },
+  {
+   "id": "E27",
+   "date": "2026-03-23",
+   "kind": "life",
+   "fact": "Luca attended a weekend hiking trip to the Alps with his friend, Paolo, and spent €60.00 on parking and lift tickets.",
+   "replaces": null
+  },
+  {
+   "id": "E28",
+   "date": "2026-03-24",
+   "kind": "project",
+   "fact": "Luca discovered a race condition in the 'HealthApp' calendar sync feature when two appointments overlapped.",
+   "replaces": null
+  },
+  {
+   "id": "E29",
+   "date": "2026-03-25",
+   "kind": "project",
+   "fact": "Luca fixed the race condition in 'HealthApp' by implementing a mutex lock in the local SQLite database layer.",
+   "replaces": "E28"
+  },
+  {
+   "id": "E30",
+   "date": "2026-03-26",
+   "kind": "life",
+   "fact": "Luca received the mortgage pre-approval letter from Intesa Sanpaolo with a limit of €280,000.",
+   "replaces": null
+  },
+  {
+   "id": "E31",
+   "date": "2026-03-27",
+   "kind": "project",
+   "fact": "Luca updated the 'FinTechFlow' app's minimum iOS version requirement to 15.0 to support new SwiftUI features.",
+   "replaces": null
+  },
+  {
+   "id": "E32",
+   "date": "2026-03-28",
+   "kind": "life",
+   "fact": "Luca paid the utility bill for electricity and internet for his flat, totaling €145.50.",
+   "replaces": null
+  },
+  {
+   "id": "E33",
+   "date": "2026-03-29",
+   "kind": "project",
+   "fact": "Luca conducted a final code review with Elena Conti for the 'FinTechFlow' AWS infrastructure setup.",
+   "replaces": null
+  },
+  {
+   "id": "E34",
+   "date": "2026-03-30",
+   "kind": "life",
+   "fact": "Luca went to the post office to send a package to his grandmother in Bologna, costing €12.00.",
+   "replaces": null
+  },
+  {
+   "id": "E35",
+   "date": "2026-03-31",
+   "kind": "project",
+   "fact": "Luca deployed the 'FinTechFlow' beta v1.2 to the App Store Connect for internal testing.",
+   "replaces": null
+  },
+  {
+   "id": "E36",
+   "date": "2026-04-01",
+   "kind": "life",
+   "fact": "Luca bought groceries at Coop in Piazza Vittorio Veneto for €45.00.",
+   "replaces": null
+  },
+  {
+   "id": "E37",
+   "date": "2026-04-02",
+   "kind": "project",
+   "fact": "David Chen reported a UI glitch in the 'FinTechFlow' login screen on iPhone 15 Pro Max.",
+   "replaces": null
+  },
+  {
+   "id": "E38",
+   "date": "2026-04-03",
+   "kind": "project",
+   "fact": "Luca fixed the UI glitch in 'FinTechFlow' by adjusting the constraints in the `login_view.dart` file.",
+   "replaces": "E37"
+  },
+  {
+   "id": "E39",
+   "date": "2026-04-04",
+   "kind": "life",
+   "fact": "Luca visited the apartment at Via Cernaia 45 again to sign the preliminary contract (compromesso) with the seller.",
+   "replaces": null
+  },
+  {
+   "id": "E40",
+   "date": "2026-04-05",
+   "kind": "project",
+   "fact": "Luca published the 'EcoTrack' app version 2.1.0 to the Apple App Store.",
+   "replaces": null
+  },
+  {
+   "id": "E41",
+   "date": "2026-04-06",
+   "kind": "life",
+   "fact": "Luca had lunch with his colleague, Marco Rossi (real estate agent), to discuss the next steps for the apartment purchase.",
+   "replaces": null
+  },
+  {
+   "id": "E42",
+   "date": "2026-04-07",
+   "kind": "project",
+   "fact": "Luca started refactoring the 'HealthApp' notification service to use WorkManager for better background execution.",
+   "replaces": null
+  },
+  {
+   "id": "E43",
+   "date": "2026-04-08",
+   "kind": "life",
+   "fact": "Luca paid the notary deposit of €2,000.00 for the apartment purchase to Signor Verdi's lawyer.",
+   "replaces": null
+  },
+  {
+   "id": "E44",
+   "date": "2026-04-09",
+   "kind": "project",
+   "fact": "Luca completed the WorkManager integration in 'HealthApp' and ran the automated test suite, which passed 100%.",
+   "replaces": null
+  },
+  {
+   "id": "E45",
+   "date": "2026-04-12",
+   "kind": "project",
+   "fact": "Luca submitted the final deliverable for the 'FinTechFlow' beta release to David Chen, marking the end of the 6-week sprint.",
+   "replaces": null
+  }
+ ]
+}
