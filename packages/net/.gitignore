@@ -1,0 +1,4 @@
+# Simulation output and the local test CA: never committed (runs hold synthetic secret keys)
+sim/runs/
+sim/state/
+sim/tls/
