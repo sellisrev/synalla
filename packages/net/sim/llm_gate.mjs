@@ -19,14 +19,18 @@ http.createServer((req, res) => {
   req.on('data', c => chunks.push(c));
   req.on('end', () => {
     const body = Buffer.concat(chunks), t0 = Date.now();
+    // A caller that gave up must cost nothing: skipped if still queued, aborted if already running.
+    let gone = false, up = null;
+    res.on('close', () => { if (!res.writableEnded) { gone = true; up?.destroy(); } });
     queue.push(() => {
       const t1 = Date.now();
-      const up = http.request({ ...UP, path: req.url, method: req.method, headers: { ...req.headers, host: `${UP.host}:${UP.port}` } }, r => {
+      if (gone) { busy--; if (LOG) appendFileSync(LOG, JSON.stringify({ t: new Date().toISOString(), status: 'caller_gone', waitMs: t1 - t0, queued: queue.length }) + '\n'); return next(); }
+      up = http.request({ ...UP, path: req.url, method: req.method, headers: { ...req.headers, host: `${UP.host}:${UP.port}` } }, r => {
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
         r.on('end', () => { busy--; if (LOG) appendFileSync(LOG, JSON.stringify({ t: new Date().toISOString(), status: r.statusCode, waitMs: t1 - t0, runMs: Date.now() - t1, queued: queue.length }) + '\n'); next(); });
       });
-      up.on('error', err => { busy--; if (!res.headersSent) res.writeHead(502); res.end(String(err)); next(); });
+      up.on('error', err => { busy--; if (gone) return next(); if (!res.headersSent) res.writeHead(502); res.end(String(err)); next(); });
       up.end(body);
     });
     next();

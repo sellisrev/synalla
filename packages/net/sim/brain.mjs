@@ -11,6 +11,7 @@
 //     the agent send anything: asks carry only a type, a topic and tags from the vocabulary.
 // config.json "brain_cfg": { sessionsDir, releaseEverySeconds, topics[], persona, llmUrl, model }
 
+import { request } from 'node:http';
 import { readFileSync, readdirSync, appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -31,6 +32,16 @@ function valid(x, schema) {
   return true;
 }
 
+function post(url, payload) {
+  return new Promise((res, rej) => {
+    const q = request(url, { method: 'POST', headers: { 'content-type': 'application/json' } }, r => {
+      let d = ''; r.on('data', c => d += c);
+      r.on('end', () => { if (r.statusCode !== 200) return rej(new Error(`HTTP ${r.statusCode}`)); try { res(JSON.parse(d)); } catch { rej(new Error('bad JSON')); } });
+    });
+    q.on('error', rej); q.end(JSON.stringify(payload));
+  });
+}
+
 async function llm(b, messages, schema, maxTokens = 2500) {
   const withSchema = messages.map((m, i) => i === messages.length - 1
     ? { ...m, content: `${m.content}
@@ -40,10 +51,8 @@ ${JSON.stringify(schema)}` } : m);
   let last = '';
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const r = await fetch(b.llmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-        model: b.model, messages: withSchema, max_tokens: maxTokens + 3000, temperature: 0.6 }) });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
+      // node:http, not fetch: fetch gives up after 5 minutes without headers, and a long queue is normal here.
+      const j = await post(b.llmUrl, { model: b.model, messages: withSchema, max_tokens: maxTokens + 3000, temperature: 0.6 });
       const text = j.choices?.[0]?.message?.content ?? '';
       const x = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
       if (valid(x, schema)) return x;
@@ -70,7 +79,10 @@ function sessionText(path) {
 export function makeBrain(cfg, dir) {
   const b = { llmUrl: 'http://127.0.0.1:9090/v1/chat/completions', model: 'sim', releaseEverySeconds: 600, ...cfg.brain_cfg };
   const progressPath = join(dir, 'brain_progress.json');
-  const progress = existsSync(progressPath) ? JSON.parse(readFileSync(progressPath, 'utf8')) : { released: 0, asked: [], startedAt: Date.now() };
+  // Members start their schedules at different moments within the first interval, as real people would: a shared
+  // start put 20 long prompts in the queue at once (9 Dec).
+  const offsetMs = (b.offsetSeconds ?? Math.random() * b.releaseEverySeconds) * 1000;
+  const progress = existsSync(progressPath) ? JSON.parse(readFileSync(progressPath, 'utf8')) : { released: 0, asked: [], startedAt: Date.now() + offsetMs };
   const save = () => writeFileSync(progressPath, JSON.stringify(progress));
   const note = o => appendFileSync(join(dir, 'brain.jsonl'), JSON.stringify({ t: new Date().toISOString(), ...o }) + '\n');
   const sessions = readdirSync(b.sessionsDir).filter(f => f.endsWith('.jsonl')).sort();
@@ -143,9 +155,13 @@ ${memory().slice(-12000)}`;
       m = member;
       const tick = async () => { await releaseNext(); };
       // Catch up on any release that fell due while this member was offline, then keep the schedule.
-      const due = Math.min(sessions.length, Math.floor((Date.now() - progress.startedAt) / 1000 / b.releaseEverySeconds) + 1);
+      const elapsed = Date.now() - progress.startedAt;
+      const due = elapsed < 0 ? 0 : Math.min(sessions.length, Math.floor(elapsed / 1000 / b.releaseEverySeconds) + 1);
       (async () => { while (progress.released < due) await releaseNext(); })();
-      setInterval(tick, b.releaseEverySeconds * 1000);
+      // Keep the schedule aligned to this member's own start.
+      const period = b.releaseEverySeconds * 1000;
+      const wait = elapsed < 0 ? -elapsed : period - (elapsed % period);
+      setTimeout(() => { void tick(); setInterval(tick, period); }, wait);
     },
     onAsk(ask, _from, cands) { return cands.slice(0, 2); },
     async onAnswer(entry, from, askId) {
