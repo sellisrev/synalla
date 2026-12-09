@@ -32,6 +32,9 @@ const q = p => delays.length ? delays[Math.min(delays.length - 1, Math.floor(p *
 const vouchedBy = Object.fromEntries(ids.map(id => [id, new Set(graph.vouches[id])]));
 const tierA = (needer, offerer) => graph.contacts[needer].includes(offerer)
   || [needer, ...graph.contacts[needer]].some(x => vouchedBy[x]?.has(offerer));
+const outDir = join(here, '..', '..', 'memory', 'benchmark', 'circle', 'out');
+const placeBound = existsSync(join(outDir, 'place_bound.json')) ? JSON.parse(readFileSync(join(outDir, 'place_bound.json'), 'utf8')) : {};
+const cityOf = Object.fromEntries(truth.members.map(m => [m.id, m.city]));
 const ownerOf = Object.fromEntries(truth.members.flatMap(m => m.offers.map(o => [o.id, m.id])));
 const needOf = Object.fromEntries(truth.members.flatMap(m => m.needs.map(n => [n.id, { member: m.id, ...n }])));
 const planted = truth.matches.map(x => ({ need: needOf[x.need], offer: x.offer, offerer: ownerOf[x.offer] }))
@@ -44,7 +47,9 @@ for (const id of ids) for (const b of br[id]) if (b.ev === 'match') {
 const rows = planted.map(p => {
   const key = `${p.need.member}|${p.offer}`;
   const asked = br[p.need.member].some(b => b.ev === 'owner_on_ask' && b.topic === p.need.topic && b.send);
-  return { need: p.need.id, topic: p.need.topic, offer: p.offer, reachable: tierA(p.need.member, p.offerer), asked, received: got.has(key), useful: useful.has(key) };
+  // A planted match only counts as possible when place allows it (a place-bound offer from another city cannot help).
+  const placeOk = !placeBound[p.offer] || cityOf[p.need.member] === cityOf[p.offerer];
+  return { need: p.need.id, topic: p.need.topic, offer: p.offer, placeOk, reachable: tierA(p.need.member, p.offerer), asked, received: got.has(key), useful: useful.has(key) };
 });
 const allMatches = ids.flatMap(id => br[id].filter(b => b.ev === 'match'));
 const needs = ids.flatMap(id => br[id].filter(b => b.ev === 'need_found'));
@@ -67,7 +72,7 @@ const out = {
     llm_failures: ids.reduce((n, id) => n + count(br[id], b => /failed/.test(b.ev)), 0),
   },
   planted_matches: {
-    total: rows.length, reachable: count(rows, r => r.reachable), asked: count(rows, r => r.asked),
+    total: rows.length, place_ok: count(rows, r => r.placeOk), reachable: count(rows, r => r.reachable), place_ok_and_reachable: count(rows, r => r.placeOk && r.reachable), asked: count(rows, r => r.asked),
     received: count(rows, r => r.received), received_of_reachable_and_asked: `${count(rows, r => r.received && r.reachable && r.asked)}/${count(rows, r => r.reachable && r.asked)}`,
     judged_useful: count(rows, r => r.useful),
   },

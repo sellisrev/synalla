@@ -124,10 +124,21 @@ export function readAsk(content: unknown): Ask | null {
  * given or recommended). On the synthetic circle (synalla-memory benchmark/circle, 25 Nov 2026) requiring the same
  * type found 18-24% of planted needs; topic only found 98% at 70% need precision.
  */
+/** Place tags: `at-<place>` (e.g. `at-lyon`). An entry with place tags is bound to those places. */
+const placesOf = (tags: readonly string[]): string[] => tags.filter(t => t.startsWith('at-'));
+
+/** A place-bound entry only fits an ask from one of its places; an entry with no place (remote, online) fits any. */
+function placeFits(a: Ask, e: Entry): boolean {
+  const ep = placesOf(e.tags);
+  if (!ep.length) return true;
+  const ap = new Set(placesOf(a.tags));
+  return ep.some(p => ap.has(p));
+}
+
 export function candidates(a: Ask, entries: readonly Entry[], now: number): Entry[] {
   const want = new Set(a.tags);
   return entries
-    .filter(e => e.topic === a.topic && e.expires > now)
+    .filter(e => e.topic === a.topic && e.expires > now && placeFits(a, e))
     .map(e => ({ e, same: e.type === a.type ? 1 : 0, shared: e.tags.filter(t => want.has(t)).length }))
     .sort((x, y) => y.same - x.same || y.shared - x.shared || (x.e.id < y.e.id ? -1 : x.e.id > y.e.id ? 1 : 0))
     .map(x => x.e);

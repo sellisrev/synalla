@@ -144,7 +144,7 @@ ${memory().slice(-12000)}`;
       try { ok = await ownerApprovesAsk(n); } catch (err) { note({ ev: 'owner_failed', err: String(err) }); continue; }
       note({ ev: 'owner_on_ask', topic: n.topic, send: ok.send, why: ok.why });
       if (!ok.send) continue;
-      const askId = await m.ask({ type: n.type, topic: n.topic, tags: [] });
+      const askId = await m.ask({ type: n.type, topic: n.topic, tags: b.placeTag ? [b.placeTag] : [] });
       progress.asked.push({ askId, topic: n.topic, type: n.type, quote: n.quote, session: f });
       save();
     }

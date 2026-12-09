@@ -137,3 +137,14 @@ test('guards found by mutation testing (24 Nov 2026)', () => {
   assert.throws(() => answerRumor('z' + 'a'.repeat(64), entry(), pk, T), /ask id must be 64 hex/);
   assert.throws(() => answerRumor('a'.repeat(64) + 'z', entry(), pk, T), /ask id must be 64 hex/);
 });
+
+test('candidates: a place-bound entry only fits an ask from one of its places; an entry with no place fits any ask', () => {
+  const es = [
+    entry({ id: 'lyon', tags: ['at-lyon'] }),
+    entry({ id: 'online', tags: ['phonics'] }),
+    entry({ id: 'two', tags: ['at-lyon', 'at-turin'] }),
+  ];
+  assert.deepEqual(candidates(ask({ tags: ['at-turin'] }), es, T).map(e => e.id).sort(), ['online', 'two']);
+  assert.deepEqual(candidates(ask({ tags: ['at-lyon'] }), es, T).map(e => e.id).sort(), ['lyon', 'online', 'two']);
+  assert.deepEqual(candidates(ask({ tags: [] }), es, T).map(e => e.id), ['online'], 'an ask with no place only gets placeless entries');
+});
