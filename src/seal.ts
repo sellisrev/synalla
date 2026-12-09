@@ -135,7 +135,7 @@ export function makeRumor(template: EventTemplate, senderPubkey: string): Rumor 
  * @param {string} senderSk
  * @param {string} recipientPubkey
  */
-export function giftWrap(inner: Rumor, senderSk: string, recipientPubkey: string, { now = nowSeconds() }: { now?: number } = {}): NostrEvent {
+export function giftWrap(inner: Rumor, senderSk: string, recipientPubkey: string, { now = nowSeconds(), expiration }: { now?: number; expiration?: number | undefined } = {}): NostrEvent {
   if (inner.pubkey !== getPublicKey(senderSk)) throw new Error('inner event must carry the sender key');
   const seal = signEvent({
     kind: SEAL_KIND,
@@ -147,7 +147,8 @@ export function giftWrap(inner: Rumor, senderSk: string, recipientPubkey: string
   return signEvent({
     kind: WRAP_KIND,
     created_at: fuzzyTime(now),
-    tags: [['p', recipientPubkey]],
+    // NIP-40: relays that honour it delete the wrap after `expiration` (the message is useless once its window is over).
+    tags: expiration ? [['p', recipientPubkey], ['expiration', String(expiration)]] : [['p', recipientPubkey]],
     content: encrypt(JSON.stringify(seal), getConversationKey(oneTime, recipientPubkey)),
   }, oneTime);
 }

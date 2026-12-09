@@ -37,6 +37,8 @@ export interface MemberConfig {
   retrySeconds?: number;
   /** Replay window: inner ids remembered this long; older messages refused. */
   replayTtlSeconds?: number;
+  /** If set, wraps carry a NIP-40 expiration this many seconds after sending (relays delete them then). */
+  wrapExpirySeconds?: number;
 }
 
 export interface Hooks {
@@ -91,7 +93,7 @@ export class Member {
   constructor(cfg: MemberConfig, hooks: Hooks = {}) {
     // Unset options keep their defaults (an explicit undefined must not overwrite them).
     const given = Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) as MemberConfig;
-    this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, ...given };
+    this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, wrapExpirySeconds: 0, ...given };
     mkdirSync(cfg.dir, { recursive: true });
     this.st = this.load();
     this.pubkey = getPublicKey(this.st.sk);
@@ -223,7 +225,7 @@ export class Member {
     const inbox = await this.inboxOf(to);
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
     this.sent({ to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
-    const wrap = giftWrap(rumor, this.st.sk, to, { now });
+    const wrap = giftWrap(rumor, this.st.sk, to, { now, expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds : undefined });
     const key = `${rumor.id}:${to}`;
     // A tracked message with no inbox list yet stays pending: the lookup is retried with every resend (E).
     if (track) this.st.pending[key] = { id: rumor.id, to, kind: rumor.kind, wrap, relays, first: now, last: now, attempts: 1, until: now + this.cfg.windowSeconds };
