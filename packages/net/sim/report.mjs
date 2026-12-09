@@ -73,7 +73,7 @@ const out = {
   },
   planted_matches: {
     total: rows.length, place_ok: count(rows, r => r.placeOk), reachable: count(rows, r => r.reachable), place_ok_and_reachable: count(rows, r => r.placeOk && r.reachable), asked: count(rows, r => r.asked),
-    received: count(rows, r => r.received), received_of_reachable_and_asked: `${count(rows, r => r.received && r.reachable && r.asked)}/${count(rows, r => r.reachable && r.asked)}`,
+    received: count(rows, r => r.received), received_of_possible_and_asked: `${count(rows, r => r.received && r.placeOk && r.reachable && r.asked)}/${count(rows, r => r.placeOk && r.reachable && r.asked)}`,
     judged_useful: count(rows, r => r.useful),
   },
   rows,
