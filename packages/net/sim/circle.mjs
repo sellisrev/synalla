@@ -12,6 +12,7 @@
 // found vs reachable. Usage: node circle.mjs --members 20 --minutes 120 --release 300 [--seed 7] [--offline 0.3]
 
 import { fork } from 'node:child_process';
+import { relaysUp } from './relays_up.mjs';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +44,7 @@ const sleep = s => new Promise(r => setTimeout(r, s * 1000));
 const logf = join(run, 'orchestrator.log');
 const say = (...a) => { const l = new Date().toISOString().slice(11, 19) + ' ' + a.join(' '); console.log(l); appendFileSync(logf, l + '\n'); };
 
+relaysUp();
 const front = fork(join(here, 'front.mjs'), [faults, join(state, 'front.jsonl')], { env, stdio: 'inherit' });
 const gate = fork(join(here, 'llm_gate.mjs'), ['9091', '2', join(state, 'llm.jsonl')], { env, stdio: 'inherit' });
 await sleep(1);

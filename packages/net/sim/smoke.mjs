@@ -11,6 +11,7 @@
 // Usage: node smoke.mjs   (relays must be up: wsl -d Ubuntu-24.04 -- bash relays.sh start)
 
 import { fork } from 'node:child_process';
+import { relaysUp } from './relays_up.mjs';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ const R = i => `wss://127.0.0.1:${7710 + i}`;
 const sleep = s => new Promise(r => setTimeout(r, s * 1000));
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
+relaysUp();
 const front = fork(join(here, 'front.mjs'), [faults, join(state, 'front.jsonl')], { env, stdio: 'inherit' });
 await sleep(1);
 
