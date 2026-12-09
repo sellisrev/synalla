@@ -26,4 +26,6 @@ for (const m of truth.members) {
     console.log(e.id, result[e.id], e.text.slice(0, 70));
   }
 }
+// Settled by hand where the model's answer named both (9 Dec): physical things local, online sessions remote.
+Object.assign(result, { 'm01-o6': true, 'm10-o2': true, 'm10-o6': true, 'm13-o2': true, 'm18-o4': true, 'm13-o3': false });
 writeFileSync(join(out, 'place_bound.json'), JSON.stringify(result, null, 1));

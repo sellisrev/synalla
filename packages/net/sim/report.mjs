@@ -48,7 +48,7 @@ const rows = planted.map(p => {
   const key = `${p.need.member}|${p.offer}`;
   const asked = br[p.need.member].some(b => b.ev === 'owner_on_ask' && b.topic === p.need.topic && b.send);
   // A planted match only counts as possible when place allows it (a place-bound offer from another city cannot help).
-  const placeOk = !placeBound[p.offer] || cityOf[p.need.member] === cityOf[p.offerer];
+  const placeOk = !placeBound[p.offer.toLowerCase()] || cityOf[p.need.member] === cityOf[p.offerer];
   return { need: p.need.id, topic: p.need.topic, offer: p.offer, placeOk, reachable: tierA(p.need.member, p.offerer), asked, received: got.has(key), useful: useful.has(key) };
 });
 const allMatches = ids.flatMap(id => br[id].filter(b => b.ev === 'match'));
