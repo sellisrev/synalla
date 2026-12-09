@@ -19,7 +19,12 @@ class RelayConn {
   open = false;
   closed = false;
   backoff = 1000;
-  pending = new Map<string, (r: { ok: boolean; message: string }) => void>();
+  /** Publish callbacks per event id (a list: the same event may be published twice before the first OK). */
+  pending = new Map<string, ((r: { ok: boolean; message: string }) => void)[]>();
+  /** Last time anything arrived; a connection silent too long is treated as dead (half-open sockets, review 8 Dec #7). */
+  lastRx = 0;
+  probe: ReturnType<typeof setInterval> | null = null;
+  reqAgain = new Map<string, ReturnType<typeof setTimeout>>();
   waiters: (() => void)[] = [];
   pool: RelayPool;
   timer: ReturnType<typeof setTimeout> | null = null;
@@ -38,21 +43,46 @@ class RelayConn {
     this.ws = ws;
     ws.onopen = () => {
       this.open = true;
-      this.openedAt = Date.now();
+      this.openedAt = this.lastRx = Date.now();
+      this.startProbe(ws);
       this.pool.log({ ev: 'relay_open', relay: this.url });
       for (const s of this.pool.subs.values()) if (s.relays.has(this.url)) this.req(s);
       for (const w of this.waiters.splice(0)) w();
     };
     ws.onmessage = (m: MessageEvent) => this.onMessage(String(m.data));
-    ws.onclose = () => {
-      const was = this.open;
-      this.open = false;
-      for (const [, cb] of this.pending) cb({ ok: false, message: 'connection closed' });
-      this.pending.clear();
-      if (was) this.pool.log({ ev: 'relay_closed', relay: this.url });
-      this.retry('closed');
-    };
+    ws.onclose = () => this.down(ws, 'closed');
     ws.onerror = () => { /* onclose follows */ };
+  }
+
+  /** Tear down `ws` (once) and schedule a reconnect. */
+  down(ws: WebSocket, why: string): void {
+    if (ws !== this.ws) return;
+    this.ws = null;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch { /* already gone */ }
+    if (this.probe) { clearInterval(this.probe); this.probe = null; }
+    for (const t of this.reqAgain.values()) clearTimeout(t);
+    this.reqAgain.clear();
+    const was = this.open;
+    this.open = false;
+    for (const cbs of this.pending.values()) for (const cb of cbs) cb({ ok: false, message: 'connection closed' });
+    this.pending.clear();
+    if (was) this.pool.log({ ev: 'relay_closed', relay: this.url, why });
+    this.retry(why);
+  }
+
+  /** Every 30 s: after 60 s of silence send a tiny query (the relay answers EOSE at once); after 120 s, reconnect. */
+  startProbe(ws: WebSocket): void {
+    let n = 0;
+    this.probe = setInterval(() => {
+      const quiet = Date.now() - this.lastRx;
+      if (quiet > 120_000) return this.down(ws, 'silent 120 s');
+      if (quiet > 60_000) {
+        const id = `hb${++n}`;
+        try { ws.send(JSON.stringify(['REQ', id, { kinds: [0], limit: 0 }])); ws.send(JSON.stringify(['CLOSE', id])); } catch { this.down(ws, 'probe failed'); }
+      }
+    }, 30_000);
+    (this.probe as { unref?: () => void }).unref?.();
   }
 
   retry(why: string): void {
@@ -73,17 +103,27 @@ class RelayConn {
   }
 
   onMessage(raw: string): void {
+    this.lastRx = Date.now();
     let m: unknown;
     try { m = JSON.parse(raw); } catch { return; }
     if (!Array.isArray(m)) return;
     if (m[0] === 'OK' && typeof m[1] === 'string') {
-      const cb = this.pending.get(m[1]);
-      if (cb) { this.pending.delete(m[1]); cb({ ok: m[2] === true, message: String(m[3] ?? '') }); }
+      const cbs = this.pending.get(m[1]);
+      if (cbs) { this.pending.delete(m[1]); for (const cb of cbs) cb({ ok: m[2] === true, message: String(m[3] ?? '') }); }
     } else if (m[0] === 'EVENT' && typeof m[1] === 'string' && m[2] && typeof m[2] === 'object') {
       this.pool.subs.get(m[1])?.onEvent(m[2] as NostrEvent, this.url);
     } else if (m[0] === 'EOSE' && typeof m[1] === 'string') {
       this.pool.subs.get(m[1])?.onEose?.(this.url);
-    } else if (m[0] === 'NOTICE' || m[0] === 'CLOSED') {
+    } else if (m[0] === 'CLOSED' && typeof m[1] === 'string') {
+      // The relay ended one of our subscriptions (restart, limits): ask again in a minute, unless we closed it.
+      this.pool.log({ ev: 'relay_closed_sub', relay: this.url, sub: m[1], msg: String(m[2] ?? '').slice(0, 200) });
+      const s = this.pool.subs.get(m[1]);
+      if (s && s.relays.has(this.url) && !this.reqAgain.has(s.id)) {
+        const t = setTimeout(() => { this.reqAgain.delete(s.id); if (this.pool.subs.has(s.id)) this.req(s); }, 60_000);
+        (t as { unref?: () => void }).unref?.();
+        this.reqAgain.set(s.id, t);
+      }
+    } else if (m[0] === 'NOTICE') {
       this.pool.log({ ev: 'relay_notice', relay: this.url, msg: String(m[m.length - 1]).slice(0, 200) });
     }
   }
@@ -91,24 +131,27 @@ class RelayConn {
   async whenOpen(timeoutMs: number): Promise<boolean> {
     if (this.open) return true;
     return new Promise(res => {
-      const t = setTimeout(() => res(false), timeoutMs);
-      this.waiters.push(() => { clearTimeout(t); res(true); });
+      const w = () => { clearTimeout(t); res(true); };
+      const t = setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); res(false); }, timeoutMs);
+      this.waiters.push(w);
     });
   }
 
   publish(e: NostrEvent, timeoutMs: number): Promise<{ ok: boolean; message: string }> {
     return new Promise(async res => {
       if (!(await this.whenOpen(timeoutMs))) return res({ ok: false, message: 'not connected' });
-      const t = setTimeout(() => { this.pending.delete(e.id); res({ ok: false, message: 'timed out' }); }, timeoutMs);
-      this.pending.set(e.id, r => { clearTimeout(t); res(r); });
-      try { this.ws!.send(JSON.stringify(['EVENT', e])); } catch { clearTimeout(t); this.pending.delete(e.id); res({ ok: false, message: 'send failed' }); }
+      const cb = (r: { ok: boolean; message: string }) => { clearTimeout(t); res(r); };
+      const drop = () => { const l = this.pending.get(e.id)?.filter(x => x !== cb) ?? []; if (l.length) this.pending.set(e.id, l); else this.pending.delete(e.id); };
+      const t = setTimeout(() => { drop(); res({ ok: false, message: 'timed out' }); }, timeoutMs);
+      this.pending.set(e.id, [...(this.pending.get(e.id) ?? []), cb]);
+      try { this.ws!.send(JSON.stringify(['EVENT', e])); } catch { drop(); cb({ ok: false, message: 'send failed' }); }
     });
   }
 
   close(): void {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
-    try { this.ws?.close(); } catch { /* closing */ }
+    if (this.ws) this.down(this.ws, 'closed by us');
   }
 }
 
@@ -141,6 +184,12 @@ export class RelayPool {
     this.subs.set(id, s);
     for (const r of relays) this.conn(r).req(s);
     return id;
+  }
+
+  /** Re-send a subscription with its current filters (a REQ with the same id replaces it on the relay). */
+  refresh(id: string): void {
+    const s = this.subs.get(id);
+    if (s) for (const r of s.relays) this.conn(r).req(s);
   }
 
   /** One-off query: stored events matching `filter` from each relay until EOSE or timeout. */

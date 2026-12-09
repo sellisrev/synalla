@@ -79,6 +79,14 @@ export class Member {
   pubkey: string;
   timers: ReturnType<typeof setInterval>[] = [];
   failing = new Set<string>();
+  /** Wraps we could not open: remembered in memory only, so junk costs no disk writes (review 8 Dec #6). */
+  junkWraps = new Set<string>();
+  vouchSub = '';
+  vouchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Asks received per sender in the last 24 h (review 8 Dec #13). */
+  askTimes = new Map<string, number[]>();
+  static readonly ASKS_PER_SENDER_PER_DAY = 20;
+  static readonly VOUCHES_PER_AUTHOR = 500;
 
   constructor(cfg: MemberConfig, hooks: Hooks = {}) {
     // Unset options keep their defaults (an explicit undefined must not overwrite them).
@@ -125,6 +133,7 @@ export class Member {
     this.st.contacts = [...new Set(pubkeys)];
     this.gate.contacts = new Set(this.st.contacts);
     this.save();
+    if (this.vouchSub) this.pool.refresh(this.vouchSub);
   }
 
   // ---- start and stop ----------------------------------------------------------------------
@@ -136,12 +145,14 @@ export class Member {
     const r = await this.pool.publish(list as NostrEvent, where);
     this.log({ ev: 'inbox_list_published', ok: r.filter(x => x.ok).length, of: r.length });
 
-    // Vouches: keep the graph fresh from the discovery relays.
-    this.pool.subscribe(this.cfg.discoveryRelays, () => [{ kinds: [KIND.VOUCH, KIND.UNVOUCH] }], e => this.addVouch(e));
+    // Vouches: only those that can change a tier for us (by us, our contacts, and the keys they vouched for: two hops,
+    // the tier-B limit), not every vouch on the relay (review 8 Dec #5). The author list grows as vouches arrive.
+    this.vouchSub = this.pool.subscribe(this.cfg.discoveryRelays, () => [{ kinds: [KIND.VOUCH, KIND.UNVOUCH], authors: this.vouchAuthors() }], e => this.addVouch(e));
 
-    // Mail: wraps addressed to us; look back past the last one seen (wraps are backdated up to 2 days).
+    // Mail: wraps addressed to us. Wraps are backdated up to 2 days and a retry republishes the same wrap for up to
+    // the window, so look back that far past the last one seen (review 8 Dec #8).
     this.pool.subscribe(this.cfg.inboxRelays, () => {
-      const since = this.st.lastWrapAt ? this.st.lastWrapAt - 2 * 86400 - 600 : nowSeconds() - this.cfg.replayTtlSeconds;
+      const since = this.st.lastWrapAt ? this.st.lastWrapAt - 2 * 86400 - this.cfg.windowSeconds - 600 : nowSeconds() - this.cfg.replayTtlSeconds;
       return [{ kinds: [1059], '#p': [this.pubkey], since }];
     }, (e, relay) => { void this.onWrap(e, relay); });
 
@@ -152,6 +163,7 @@ export class Member {
 
   stop() {
     for (const t of this.timers) clearInterval(t);
+    if (this.vouchTimer) clearTimeout(this.vouchTimer);
     this.pool.close();
     this.save();
     this.log({ ev: 'stopped' });
@@ -159,9 +171,27 @@ export class Member {
 
   // ---- vouches -----------------------------------------------------------------------------
 
+  /** Keys whose vouches matter to us: us, our contacts, and whoever we or they vouched for. */
+  vouchAuthors(): string[] {
+    const first = new Set<string>([this.pubkey, ...this.st.contacts]);
+    const all = new Set(first);
+    for (const e of this.vouchEvents.values()) if (first.has(e.pubkey)) for (const t of e.tags) if (t[0] === 'p' && t[1]) all.add(t[1]);
+    return [...all];
+  }
+
   addVouch(e: NostrEvent): void {
     if (this.vouchEvents.has(e.id)) return;
-    if (this.graph.add(e)) this.vouchEvents.set(e.id, e);
+    const authors = new Set(this.vouchAuthors());
+    if (!authors.has(e.pubkey)) return;
+    let n = 0;
+    for (const v of this.vouchEvents.values()) if (v.pubkey === e.pubkey) n++;
+    if (n >= Member.VOUCHES_PER_AUTHOR) return;
+    if (!this.graph.add(e)) return;
+    this.vouchEvents.set(e.id, e);
+    // A new second-hop author: widen the subscription (debounced).
+    if (this.vouchSub && this.vouchAuthors().length !== authors.size && !this.vouchTimer) {
+      this.vouchTimer = setTimeout(() => { this.vouchTimer = null; this.pool.refresh(this.vouchSub); }, 5000);
+    }
   }
 
   async vouchFor(subject: string): Promise<PublishResult[]> {
@@ -264,21 +294,24 @@ export class Member {
 
   private async handleWrap(e: NostrEvent, relay: string): Promise<void> {
     const now = nowSeconds();
-    if (typeof e?.id !== 'string') return;
+    if (typeof e?.id !== 'string' || this.junkWraps.has(e.id)) return;
     if (this.st.seenWraps[e.id] !== undefined) {
       // The same wrap again: an echo from another relay or a republish because our ack was lost.
       const w = this.st.wrapInner[e.id];
       if (w) await this.maybeReack(w.inner, w.sender, now);
       return;
     }
-    this.st.seenWraps[e.id] = now;
-    if (typeof e.created_at === 'number' && e.created_at > this.st.lastWrapAt) this.st.lastWrapAt = Math.min(e.created_at, now);
-    this.save();
     let opened: ReturnType<typeof unwrap>;
     try { opened = unwrap(e, this.st.sk); } catch (err) {
+      if (this.junkWraps.size >= 50_000) this.junkWraps.clear();
+      this.junkWraps.add(e.id);
       this.log({ ev: 'drop', relay, why: 'cannot open: ' + (err instanceof Error ? err.message : '?') });
       return;
     }
+    // Saved before anything else happens with it, so a failure further down is never re-processed after a restart.
+    this.st.seenWraps[e.id] = now;
+    if (e.created_at > this.st.lastWrapAt) this.st.lastWrapAt = Math.min(e.created_at, now);
+    this.save();
     const { sender, inner } = opened;
     const shapeOk = Number.isSafeInteger(inner.kind) && Number.isSafeInteger(inner.created_at) && typeof inner.content === 'string'
       && Array.isArray(inner.tags) && inner.tags.every(t => Array.isArray(t) && t.every(x => typeof x === 'string'));
@@ -334,6 +367,9 @@ export class Member {
     if (!ask) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'not a circle/1 ask' }); return; }
     if (tier !== 'A') { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, tier }); return; }
     const now = nowSeconds();
+    const times = (this.askTimes.get(sender) ?? []).filter(t => t > now - 86400);
+    if (times.length >= Member.ASKS_PER_SENDER_PER_DAY) { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'too many asks today' }); return; }
+    times.push(now); this.askTimes.set(sender, times);
     const cands = candidates(ask, this.st.entries, now);
     const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
     const chosen = picked.filter(e => cands.includes(e));
@@ -381,6 +417,13 @@ export class Member {
     for (const m of [this.st.seenWraps, this.st.seenInner]) for (const [k, at] of Object.entries(m)) if (at < now - keep) delete m[k];
     for (const k of Object.keys(this.st.wrapInner)) if (this.st.seenWraps[k] === undefined) delete this.st.wrapInner[k];
     for (const [k, a] of Object.entries(this.st.acked)) if (a.first < now - keep) delete this.st.acked[k];
+    // Delivery records and our own asks: kept a week past their window (review 8 Dec #12).
+    const done = now - this.cfg.windowSeconds - 7 * 86400;
+    for (const m of [this.st.delivered, this.st.failed]) for (const [k, d] of Object.entries(m)) if (d.first < done) delete m[k];
+    for (const [k, a] of Object.entries(this.st.myAsks)) if (a.at < done) delete this.st.myAsks[k];
+    for (const [k, c] of this.inboxCache) if (c.at < now - 3600) this.inboxCache.delete(k);
+    for (const [k, t] of this.askTimes) if (!t.some(x => x > now - 86400)) this.askTimes.delete(k);
+    this.junkWraps.clear();
     this.save();
   }
 

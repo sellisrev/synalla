@@ -68,3 +68,39 @@ test('an ask to two people is tracked for each of them', async () => {
   assert.deepEqual(new Set(Object.values(m.st.pending).map(p => p.to)), new Set([a, b]));
   m.pool.close();
 });
+
+test('vouches from keys more than two hops away are not kept', async () => {
+  const { m } = mk();
+  const { createVouch } = await import('../../../src/vouch.ts');
+  const contact = generateSecretKey(), friend = generateSecretKey(), stranger = generateSecretKey();
+  m.setContacts([getPublicKey(contact)]);
+  m.addVouch(createVouch(stranger, getPublicKey(generateSecretKey()), { createdAt: nowSeconds() }));
+  assert.equal(m.vouchEvents.size, 0, 'a stranger\'s vouch is ignored');
+  m.addVouch(createVouch(contact, getPublicKey(friend), { createdAt: nowSeconds() }));
+  m.addVouch(createVouch(friend, getPublicKey(generateSecretKey()), { createdAt: nowSeconds() }));
+  assert.equal(m.vouchEvents.size, 2, 'a contact\'s vouch and its subject\'s vouch are kept');
+  m.pool.close();
+});
+
+test('a wrap nobody can open costs no state write and is not retried', async () => {
+  const { m, dir } = mk();
+  const sk = generateSecretKey();
+  const other = getPublicKey(generateSecretKey());
+  const w = giftWrap(askRumor(ask(), getPublicKey(sk)), sk, other); // addressed to someone else
+  const before = readFileSync(join(dir, 'state.json'), 'utf8');
+  await m.onWrap(w, 'r');
+  assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), before);
+  assert.ok(m.junkWraps.has(w.id));
+  m.pool.close();
+});
+
+test('a contact gets at most 20 asks a day looked at', async () => {
+  const { m, dir } = mk();
+  const sk = generateSecretKey();
+  m.setContacts([getPublicKey(sk)]);
+  for (let i = 0; i < 25; i++) await m.onWrap(giftWrap(askRumor({ ...ask(), topic: 'bike-repair-' + i }, getPublicKey(sk)), sk, m.pubkey), 'r');
+  const ev = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(ev.filter(e => e.ev === 'ask_handled').length, 20);
+  assert.equal(ev.filter(e => e.why === 'too many asks today').length, 5);
+  m.pool.close();
+});
