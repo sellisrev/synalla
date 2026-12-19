@@ -39,7 +39,7 @@ Some matches need only the owner's agent and a public offer. Others are impossib
 4. **The address is a public key no server controls.** Mailboxes are replaceable and listed in a signed record.
 5. **No required operator.** Every always-on role (relay, aggregator, bridge) can be run by several independent parties, and none can read what it holds.
 6. **Rules, not models, hold limits.** Private values are compared by protocols and deterministic code. The model interprets and drafts.
-7. **A session that reads strangers' text can't send or change memory.** Strangers' text reaches a model only as a labelled parcel, and only the owner's yes to one exact message, or a standing rule the owner turned on, sends.
+7. **A session that reads strangers' text can't send or change memory.** Strangers' text reaches a model only as a labelled parcel, and only the owner's yes to one exact message, or a standing rule the owner turned on, sends. Why per session rather than per piece of text, measured: [trust-labels.md](trust-labels.md).
 8. **Any host.** Claude, OpenCode, ChatGPT, a local model or an agent runtime can drive the home.
 9. **Small, extensible format.** A message is a signed event whose type names a public schema.
 
