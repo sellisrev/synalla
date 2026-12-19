@@ -176,7 +176,7 @@ test('approvals survive a restart with their state', () => {
 
 test('asking refuses a rumor whose id does not match its fields', () => {
   const ap = new Approvals();
-  assert.throws(() => ap.ask({ ...rumor(), id: 'f'.repeat(64) }, pk(), 's'), /does not match/);
+  assert.throws(() => ap.ask({ ...rumor(), id: 'f'.repeat(64) }, pk(), 's'), /bare rumor whose id matches/);
 });
 
 test('permitSend: a rule, else an approval of this exact message, else no', () => {
@@ -190,5 +190,25 @@ test('permitSend: a rule, else an approval of this exact message, else no', () =
   ap.answer(ap.ask(r, to, 's'), true);
   assert.deepEqual(permitSend({ ...r, id: eventId(r) }, to, rules, ap), { ok: true, by: 'approval' });
   assert.deepEqual(permitSend(r, to, rules, ap), { ok: false, by: 'no rule or approval' });
-  assert.deepEqual(permitSend({ ...ack, id: H }, to, rules, ap), { ok: false, by: 'id does not match' });
+  assert.deepEqual(permitSend({ ...ack, id: H }, to, rules, ap), { ok: false, by: 'not a bare rumor with a matching id' });
+});
+
+test('only a bare rumor passes: an extra field or a sig on an approved message is refused (review 19 Dec)', () => {
+  const ap = new Approvals();
+  const r = rumor(), to = pk();
+  ap.answer(ap.ask(r, to, 's'), true);
+  assert.equal(permitSend({ ...r, secret: 'Zieglergasse 41' }, to, [], ap).ok, false);
+  assert.equal(permitSend({ ...r, sig: 'a'.repeat(128) }, to, [], ap).ok, false);
+  assert.equal(permitSend(r, to, [], ap).ok, true);
+  assert.throws(() => ap.ask({ ...r, extra: 1 }, to, 's'), /bare rumor/);
+});
+
+test('a reloaded approval whose remaining recipients are not among the approved ones is refused', () => {
+  const ap = new Approvals();
+  const r = rumor(), to = pk();
+  const tok = ap.ask(r, to, 's');
+  ap.answer(tok, true);
+  const saved = ap.saved();
+  saved[0].left = [pk()];
+  assert.equal(new Approvals({ saved }).release(tok), null);
 });

@@ -22,8 +22,11 @@ import { createInboxList, readInboxList, deliveryPlan, INBOX_LIST_KIND } from '.
 import { VouchGraph, createVouch } from '../../../src/vouch.ts';
 import { admissionTier, type Tier } from '../../../src/trust.ts';
 import { Gate } from '../../../src/gate.ts';
-import { askRumor, answerRumor, answerAllowed, readAsk, readEntry, candidates, type Ask, type Entry } from '../../../src/entries.ts';
+import { askRumor, answerRumor, answerAllowed, readAsk, readEntry, candidates, entryText, type Ask, type Entry } from '../../../src/entries.ts';
 import { Approvals, permitSend, type Approval, type SendRule } from '../../../src/approval.ts';
+
+/** Seconds a rule-sent message's created_at may differ from now (no free bits to hide data in). */
+const RULE_CLOCK_SLACK = 120;
 import { originChain, makeParcel, type Parcel } from '../../../src/parcel.ts';
 import { RelayPool, type PublishResult } from './relay_pool.ts';
 
@@ -96,8 +99,11 @@ export class Member {
   vouchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Asks received per sender in the last 24 h (review 8 Dec #13). */
   askTimes = new Map<string, number[]>();
-  /** Asks we received and may answer under the standing answer rule: ask id -> sender and time. */
-  answerable = new Map<string, { from: string; at: number }>();
+  /**
+   * Asks we received and may answer under the standing answer rule: ask id -> sender, time, the canonical texts of
+   * the entries that matched the ask when it arrived (topic, place, not expired), and those already sent.
+   */
+  private answerable = new Map<string, { from: string; at: number; matching: Set<string>; sent: Set<string> }>();
   approvals: Approvals;
   /** Standing rules for sends that need no per-message yes. Everything else needs the owner's approval. */
   rules: SendRule[];
@@ -117,12 +123,17 @@ export class Member {
     this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [] });
     this.rules = [
       // An ack: empty, naming exactly one message this sender sent us and we accepted.
-      { name: 'ack', allows: (r, to) => r.kind === KIND.ACK && r.content === '' && r.tags.length === 1 && r.tags[0]!.length === 2
+      { name: 'ack', allows: (r, to) => r.pubkey === this.pubkey && Math.abs(r.created_at - nowSeconds()) <= RULE_CLOCK_SLACK && r.kind === KIND.ACK && r.content === '' && r.tags.length === 1 && r.tags[0]!.length === 2
         && r.tags[0]![0] === 'e' && this.st.acked[r.tags[0]![1]!]?.sender === to },
-      // An answer to an ask this recipient sent us: one stored entry, byte for byte (entries.ts answerAllowed).
+      // An answer to an ask this recipient sent us: one stored entry, byte for byte (entries.ts answerAllowed), that
+      // matched the ask when it arrived, each entry once per ask.
       { name: 'answer', allows: (r, to) => {
         const askId = r.tags.length === 1 && r.tags[0]![0] === 'e' ? r.tags[0]![1]! : '';
-        return this.answerable.get(askId)?.from === to && answerAllowed(r, askId, this.st.entries);
+        const a = this.answerable.get(askId);
+        if (r.pubkey !== this.pubkey || Math.abs(r.created_at - nowSeconds()) > RULE_CLOCK_SLACK) return false;
+        if (!a || a.from !== to || !a.matching.has(r.content) || a.sent.has(r.content) || !answerAllowed(r, askId, this.st.entries)) return false;
+        a.sent.add(r.content);
+        return true;
       } },
     ];
   }
@@ -255,7 +266,9 @@ export class Member {
     return this.deliver(to, rumor, track);
   }
 
-  private async deliver(to: string, rumor: Rumor, track: boolean): Promise<boolean> {
+  private async deliver(to: string, given: Rumor, track: boolean): Promise<boolean> {
+    // Only the six fields the fingerprint covers are sealed, whatever else the object carries.
+    const rumor: Rumor = { id: given.id, pubkey: given.pubkey, created_at: given.created_at, kind: given.kind, tags: given.tags, content: given.content };
     const now = nowSeconds();
     const inbox = await this.inboxOf(to);
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
@@ -407,8 +420,8 @@ export class Member {
     const times = (this.askTimes.get(sender) ?? []).filter(t => t > now - 86400);
     if (times.length >= Member.ASKS_PER_SENDER_PER_DAY) { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'too many asks today' }); return; }
     times.push(now); this.askTimes.set(sender, times);
-    this.answerable.set(inner.id, { from: sender, at: now });
     const cands = candidates(ask, this.st.entries, now);
+    this.answerable.set(inner.id, { from: sender, at: now, matching: new Set(cands.map(entryText)), sent: new Set() });
     const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
     const chosen = picked.filter(e => cands.includes(e));
     this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.map(e => e.id) });
@@ -449,7 +462,7 @@ export class Member {
     for (const e of this.vouchEvents.values()) { known.add(e.pubkey); for (const t of e.tags) if (t[0] === 'p' && t[1]) known.add(t[1]); }
     const recipients = [...new Set(to ?? known)].filter(p => p !== this.pubkey && this.tierOf(p).tier === 'A');
     if (!recipients.length) { this.log({ ev: 'ask_not_prepared', topic: ask.topic, why: 'no tier-A recipient' }); return null; }
-    const summary = `Ask ${recipients.length} contact(s) for "${ask.type}" on "${ask.topic}"${ask.tags.length ? ` (${ask.tags.join(', ')})` : ''}`;
+    const summary = `Ask ${recipients.length} trusted member(s) (${recipients.filter(p => this.st.contacts.includes(p)).length} of them your contacts) for "${ask.type}" on "${ask.topic}"${ask.tags.length ? ` (${ask.tags.join(', ')})` : ''}`;
     const token = this.approvals.ask(r, recipients, summary);
     this.save();
     this.log({ ev: 'approval_asked', token, id: r.id, kind: r.kind, to: recipients.length });

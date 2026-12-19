@@ -403,6 +403,7 @@ export async function run(lib) {
     call('Approvals answer', () => [apb.answer(tok, 'yes'), apb.answer(tok, true), apb.answer(tok, false), apb.view(tok)]);
     call('permitSend', () => [L.permitSend(ar, friend.pk, [], apb), L.permitSend(ar, friend.pk, [], apb), L.permitSend(an, friend.pk, [{ name: 'answer', allows: r => r.kind === 8443 }], apb)]);
     call('Approvals release', () => [apb.release(tok), apb.view(tok).state]);
+    call('isBareRumor', () => [L.isBareRumor(ar), L.isBareRumor({ ...ar, sig: 'x' }), L.isBareRumor({ ...ar, id: an.id }), L.isBareRumor(null)]);
     // ---- relays a peer can't point us at (SSRF, added 19 Dec 2026) ----
     call('isPrivateHost', () => ['127.0.0.1', 'localhost.', 'relay.localhost', '[::1]', '[::ffff:7f00:1]', '[fd12::1]', '10.1.2.3', '169.254.169.254', '100.64.0.1', 'intranet', 'nas.home.arpa',
       'nos.lol', '8.8.8.8', '172.32.0.1', '[2606:4700::1]'].map(h => [h, L.isPrivateHost(h)]));

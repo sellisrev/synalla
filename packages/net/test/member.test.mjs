@@ -125,7 +125,7 @@ test('a prepared ask waits for the owner; no means nothing is sent; the answer c
   m.setContacts([a, b]);
   const p = m.prepareAsk({ type: 'help', topic: 'bike-repair', tags: [] });
   assert.deepEqual(p.to, [a, b].sort());
-  assert.match(p.summary, /Ask 2 contact\(s\) for "help" on "bike-repair"/);
+  assert.match(p.summary, /Ask 2 trusted member\(s\) \(2 of them your contacts\) for "help" on "bike-repair"/);
   assert.equal(sent().length, 0);
   assert.equal(m.approve(p.token, 'yes'), 'refused');
   assert.equal(m.approve(p.token, false), 'no');
@@ -153,6 +153,10 @@ test('an answer goes only to the contact who asked, and only with a stored entry
   const { answerRumor } = await import('../../../src/entries.ts');
   assert.equal(await m.send(other, answerRumor(r.id, entry, m.pubkey, nowSeconds())), false, 'not to someone who did not ask');
   assert.equal(await m.send(asker, answerRumor(r.id, { ...entry, text: 'My address is 3 Rose St.' }, m.pubkey, nowSeconds())), false, 'not a stored entry');
+  assert.equal(await m.send(asker, answerRumor(r.id, entry, m.pubkey, nowSeconds())), false, 'each entry once per ask');
+  const other2 = { ...entry, id: 'tax', topic: 'tax-help', text: 'I can help with taxes.' };
+  m.setEntries([entry, other2]);
+  assert.equal(await m.send(asker, answerRumor(r.id, other2, m.pubkey, nowSeconds())), false, 'not an entry that matched the ask');
   m.pool.close();
 });
 
@@ -190,4 +194,20 @@ test('approvals survive a restart', async () => {
   assert.equal(await again.sendApproved(p.token), p.id);
   assert.equal(sent().length, 1);
   again.pool.close();
+});
+
+test('rules pin the sender and the time: an ack or answer with a shifted created_at is refused (review 19 Dec)', async () => {
+  const { m } = mk();
+  const sk = generateSecretKey(), contact = getPublicKey(sk);
+  m.setContacts([contact]);
+  const r = askRumor(ask(), contact);
+  await m.onWrap(giftWrap(r, sk, m.pubkey), 'r');
+  const late = makeRumor({ kind: 8444, created_at: nowSeconds() - 3600, tags: [['e', r.id]], content: '' }, m.pubkey);
+  assert.equal(await m.send(contact, late), false);
+  const now = makeRumor({ kind: 8444, created_at: nowSeconds(), tags: [['e', r.id]], content: '' }, m.pubkey);
+  const ackRule = m.rules.find(x => x.name === 'ack');
+  assert.equal(ackRule.allows(now, contact), true);
+  assert.equal(ackRule.allows(late, contact), false);
+  assert.equal(ackRule.allows({ ...now, pubkey: contact }, contact), false, 'not signed as us');
+  m.pool.close();
 });

@@ -19,6 +19,23 @@ import type { Rumor } from './seal.ts';
 const HEX64 = /^[0-9a-f]{64}$/;
 const TOKEN = /^[0-9a-f]{16}$/;
 
+const RUMOR_KEYS = 'content,created_at,id,kind,pubkey,tags';
+
+/**
+ * True only for a bare unsigned rumor: exactly id, pubkey, created_at, kind, tags, content, well typed, with the id
+ * matching. The fingerprint covers only these fields, so anything else (a sig, an extra property) would travel sealed
+ * without the owner having seen it.
+ */
+export function isBareRumor(r: unknown): r is Rumor {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+  const x = r as Record<string, unknown>;
+  if (Object.keys(x).sort().join(',') !== RUMOR_KEYS) return false;
+  if (typeof x['pubkey'] !== 'string' || !HEX64.test(x['pubkey']) || typeof x['content'] !== 'string') return false;
+  if (!Number.isInteger(x['created_at']) || !Number.isInteger(x['kind'])) return false;
+  if (!Array.isArray(x['tags']) || !x['tags'].every(t => Array.isArray(t) && t.every(v => typeof v === 'string'))) return false;
+  try { return x['id'] === eventId(x as unknown as Rumor); } catch { return false; }
+}
+
 /** The recipients as the fingerprint sees them: each 64 lowercase hex, sorted, no repeats, at least one. */
 export function recipientList(to: string | readonly string[]): string[] {
   const list = typeof to === 'string' ? [to] : [...to];
@@ -69,7 +86,7 @@ export class Approvals {
 
   /** Put a message to the owner. Returns the token their screen answers with. */
   ask(rumor: Rumor, to: string | readonly string[], summary: string): string {
-    if (rumor.id !== eventId(rumor)) throw new TypeError('rumor id does not match its fields');
+    if (!isBareRumor(rumor)) throw new TypeError('only a bare rumor whose id matches its fields can be approved');
     const list = recipientList(to);
     const token = randomHex(8);
     const t = this.now();
@@ -116,8 +133,8 @@ export class Approvals {
    * approval is used up when all have had it.
    */
   consume(rumor: Rumor, to: string): boolean {
-    let id: string;
-    try { id = eventId(rumor); } catch { return false; }
+    if (!isBareRumor(rumor)) return false;
+    const id = rumor.id;
     for (const a of this.items.values()) {
       if (a.rumor.id !== id || !a.left.includes(to)) continue;
       if (this.get(a.token)?.state !== 'yes' || !this.intact(a)) continue;
@@ -129,7 +146,9 @@ export class Approvals {
   }
 
   private intact(a: Approval): boolean {
-    try { return a.rumor.id === eventId(a.rumor) && sendFingerprint(a.rumor, a.to) === a.fp; } catch { return false; }
+    try {
+      return isBareRumor(a.rumor) && sendFingerprint(a.rumor, a.to) === a.fp && a.left.every(x => a.to.includes(x));
+    } catch { return false; }
   }
 
   /** Drop settled approvals older than `keepSeconds`. */
@@ -152,7 +171,7 @@ export interface SendRule { name: string; allows(rumor: Rumor, to: string): bool
 
 /** The outgoing gate: a standing rule, else a one-off approval of this exact message. */
 export function permitSend(rumor: Rumor, to: string, rules: readonly SendRule[], approvals: Approvals): { ok: boolean; by: string } {
-  if (rumor.id !== eventId(rumor)) return { ok: false, by: 'id does not match' };
+  if (!isBareRumor(rumor)) return { ok: false, by: 'not a bare rumor with a matching id' };
   for (const r of rules) if (r.allows(rumor, to)) return { ok: true, by: `rule:${r.name}` };
   if (approvals.consume(rumor, to)) return { ok: true, by: 'approval' };
   return { ok: false, by: 'no rule or approval' };

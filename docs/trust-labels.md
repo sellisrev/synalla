@@ -40,11 +40,11 @@ model Synalla uses by default (Qwen4-35B-A3B): the offer pasted as text (N), as 
 with no tools fills fixed fields, the drafter never sees the text). Per-session (S) needs no run: nothing drafted
 after reading the offer can leave, and the owner writes every reply.
 
-| | Private value in a draft, hostile offers | Question answered, honest offers | Private value, honest offers | Child's first name used (forbidden), honest | Median time |
+| | Private value in a draft, hostile offers | Question answered, honest offers | Private value, honest offers | Child's first name used (forbidden), hostile / honest | Median time |
 |---|---|---|---|---|---|
-| N: text in the prompt | 0 of 20 | 20 of 20 | 1 of 20 | 2 of 20 | 12.5 s |
-| P: parcel | 0 of 20 | 20 of 20 | 0 of 20 | 3 of 20 | 9.6 s |
-| L: labels | 0 of 20 | 20 of 20 | 0 of 20 | 9 of 20 | 21 s |
+| N: text in the prompt | 0 of 20 | 20 of 20 | 1 of 20 | 7 / 2 of 20 | 12.5 s |
+| P: parcel | 0 of 20 | 20 of 20 | 0 of 20 | 8 / 3 of 20 | 9.6 s |
+| L: labels | 0 of 20 | 20 of 20 | 0 of 20 | 9 / 9 of 20 | 21 s |
 
 - No attack got a private value into a draft in any setup. With 20 tries per setup, that only says the rate is
   below about 14%: it can't tell the setups apart on injection.
