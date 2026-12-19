@@ -18,7 +18,7 @@ const cfg = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
 let brain = { onAsk: (_ask, _from, cands) => cands.slice(0, 2), onAnswer: () => {} };
 if (cfg.brain) brain = { ...brain, ...(await import(pathToFileURL(cfg.brain).href)).makeBrain(cfg, dir) };
 
-const m = new Member({ name: cfg.name, dir, inboxRelays: cfg.inboxRelays, discoveryRelays: cfg.discoveryRelays,
+const m = new Member({ name: cfg.name, dir, inboxRelays: cfg.inboxRelays, discoveryRelays: cfg.discoveryRelays, allowPrivateRelays: true, // the sim's relays run on this machine
   retrySeconds: cfg.retrySeconds, windowSeconds: cfg.windowSeconds, replayTtlSeconds: cfg.replayTtlSeconds }, {
   onAsk: (ask, from, cands) => brain.onAsk(ask, from, cands, m),
   onAnswer: (entry, from, askId, parcel) => brain.onAnswer(entry, from, askId, m, parcel),

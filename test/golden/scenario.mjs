@@ -403,6 +403,11 @@ export async function run(lib) {
     call('Approvals answer', () => [apb.answer(tok, 'yes'), apb.answer(tok, true), apb.answer(tok, false), apb.view(tok)]);
     call('permitSend', () => [L.permitSend(ar, friend.pk, [], apb), L.permitSend(ar, friend.pk, [], apb), L.permitSend(an, friend.pk, [{ name: 'answer', allows: r => r.kind === 8443 }], apb)]);
     call('Approvals release', () => [apb.release(tok), apb.view(tok).state]);
+    // ---- relays a peer can't point us at (SSRF, added 19 Dec 2026) ----
+    call('isPrivateHost', () => ['127.0.0.1', 'localhost.', 'relay.localhost', '[::1]', '[::ffff:7f00:1]', '[fd12::1]', '10.1.2.3', '169.254.169.254', '100.64.0.1', 'intranet', 'nas.home.arpa',
+      'nos.lol', '8.8.8.8', '172.32.0.1', '[2606:4700::1]'].map(h => [h, L.isPrivateHost(h)]));
+    call('readInboxList private', () => { const l = L.createInboxList(owner.sk, ['wss://127.0.0.1:7711', 'wss://pub.example'], { createdAt: 300, allowPrivate: true });
+      return [L.readInboxList([l], owner.pk), L.readInboxList([l], owner.pk, { allowPrivate: true }), (() => { try { return L.createInboxList(owner.sk, ['wss://2130706433'], { createdAt: 1 }); } catch (e) { return e.message; } })()]; });
   });
   return out;
 }

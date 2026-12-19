@@ -113,7 +113,7 @@ async function main() {
   setTimeout(bye, runMs);
 
   // Publish the inbox list first, to the same discovery relays members query, so they can find where to deliver asks.
-  const list = createInboxList(sk, discovery, { createdAt: nowSeconds() });
+  const list = createInboxList(sk, discovery, { createdAt: nowSeconds(), allowPrivate: true });
   const lr = await pool.publish(list, discovery);
   log('inbox_list', built.pubkey, list.id, { ok: lr.filter(r => r.ok).length, of: lr.length });
   log('contacts', null, null, { of: built.contacts });

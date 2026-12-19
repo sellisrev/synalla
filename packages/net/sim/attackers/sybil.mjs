@@ -35,7 +35,7 @@ export function buildEvents(graph, { keys = 50 } = {}) {
   for (let k = 0; k < keys; k++) {
     const sk = generateSecretKey();
     const pubkey = getPublicKey(sk);
-    const event = createInboxList(sk, discovery, { createdAt: nowSeconds() });
+    const event = createInboxList(sk, discovery, { createdAt: nowSeconds(), allowPrivate: true });
     identities.push({ sk, pubkey });
     lists.push({ keyIdx: k, pubkey, event, atFrac: k / Math.max(1, keys) });
     for (const m of ms) {

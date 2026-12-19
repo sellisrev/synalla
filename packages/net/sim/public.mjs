@@ -31,7 +31,7 @@ const entry = { v: 'circle/1', id: 'c-tax-1', type: 'help', topic: 'tax-help', t
 const answers = [];
 const mk = name => new Member({
   name, dir: join(run, name), inboxRelays: [RELAYS[name]], discoveryRelays: ALL,
-  windowSeconds: 3 * 3600, retrySeconds: 300, wrapExpirySeconds: 3 * 86400,
+  windowSeconds: 3 * 3600, retrySeconds: 300, wrapExpirySeconds: 3 * 86400, allowPrivateRelays: RELAYS.A.startsWith('wss://127.'),
 }, {
   onAsk: (_ask, _from, cands) => cands,
   onAnswer: (e, from, askId) => { answers.push({ to: name, from, entry: e.id, askId }); say(name, 'got an answer', e.id); },
@@ -55,7 +55,7 @@ m.C.stop();
 await sleep(30);
 const offlineAsk = await m.A.ask({ type: 'help', topic: 'tax-help', tags: [] }, [pk.C]);
 await sleep(OFFLINE_MIN * 60);
-m.C = new Member({ name: 'C', dir: join(run, 'C'), inboxRelays: [RELAYS.C], discoveryRelays: ALL, windowSeconds: 3 * 3600, retrySeconds: 300, wrapExpirySeconds: 3 * 86400 },
+m.C = new Member({ name: 'C', dir: join(run, 'C'), inboxRelays: [RELAYS.C], discoveryRelays: ALL, windowSeconds: 3 * 3600, retrySeconds: 300, wrapExpirySeconds: 3 * 86400, allowPrivateRelays: RELAYS.A.startsWith('wss://127.') },
   { onAsk: (_a, _f, c) => c, onAnswer: () => {} });
 await m.C.start();
 say('C back');

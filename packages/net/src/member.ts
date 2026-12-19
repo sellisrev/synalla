@@ -41,6 +41,8 @@ export interface MemberConfig {
   replayTtlSeconds?: number;
   /** If set, wraps carry a NIP-40 expiration this many seconds after sending (relays delete them then). */
   wrapExpirySeconds?: number;
+  /** Accept relays on this machine or a local network, in our own and peers' inbox lists. Test networks only. */
+  allowPrivateRelays?: boolean;
 }
 
 export interface Hooks {
@@ -105,7 +107,7 @@ export class Member {
   constructor(cfg: MemberConfig, hooks: Hooks = {}) {
     // Unset options keep their defaults (an explicit undefined must not overwrite them).
     const given = Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) as MemberConfig;
-    this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, wrapExpirySeconds: 0, ...given };
+    this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, wrapExpirySeconds: 0, allowPrivateRelays: false, ...given };
     mkdirSync(cfg.dir, { recursive: true });
     this.st = this.load();
     this.pubkey = getPublicKey(this.st.sk);
@@ -166,7 +168,7 @@ export class Member {
 
   async start(): Promise<void> {
     const now = nowSeconds();
-    const list = createInboxList(this.st.sk, this.cfg.inboxRelays, { createdAt: now });
+    const list = createInboxList(this.st.sk, this.cfg.inboxRelays, { createdAt: now, allowPrivate: this.cfg.allowPrivateRelays });
     const where = [...new Set([...this.cfg.discoveryRelays, ...this.cfg.inboxRelays])];
     const r = await this.pool.publish(list as NostrEvent, where);
     this.log({ ev: 'inbox_list_published', ok: r.filter(x => x.ok).length, of: r.length });
@@ -237,7 +239,7 @@ export class Member {
     const c = this.inboxCache.get(pubkey);
     if (c && c.at > nowSeconds() - 3600) return c.relays;
     const events = await this.pool.query(this.cfg.discoveryRelays, { kinds: [INBOX_LIST_KIND], authors: [pubkey] });
-    const list = readInboxList(events, pubkey);
+    const list = readInboxList(events, pubkey, { allowPrivate: this.cfg.allowPrivateRelays });
     const relays = list?.relays ?? [];
     if (relays.length) this.inboxCache.set(pubkey, { relays, at: nowSeconds() });
     return relays;
