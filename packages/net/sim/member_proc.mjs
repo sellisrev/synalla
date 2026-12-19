@@ -21,7 +21,7 @@ if (cfg.brain) brain = { ...brain, ...(await import(pathToFileURL(cfg.brain).hre
 const m = new Member({ name: cfg.name, dir, inboxRelays: cfg.inboxRelays, discoveryRelays: cfg.discoveryRelays,
   retrySeconds: cfg.retrySeconds, windowSeconds: cfg.windowSeconds, replayTtlSeconds: cfg.replayTtlSeconds }, {
   onAsk: (ask, from, cands) => brain.onAsk(ask, from, cands, m),
-  onAnswer: (entry, from, askId) => brain.onAnswer(entry, from, askId, m),
+  onAnswer: (entry, from, askId, parcel) => brain.onAnswer(entry, from, askId, m, parcel),
   onOther: (what, d) => m.log({ ev: what === 'knock' ? 'knock_decided' : 'other', what, ...d }),
 });
 writeFileSync(join(dir, 'pubkey.txt'), m.pubkey);

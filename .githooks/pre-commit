@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gate: for each part a commit touches (the network code at the root, packages/memory), its strict typecheck and full
+# Gate: for each part a commit touches (the network code at the root and packages/net, packages/memory), its strict typecheck and full
 # test suite must pass, with no skipped tests. The network suite includes the golden walk.
 top="$(git rev-parse --show-toplevel)" || exit 1
 changed="$(git diff --cached --name-only)"
@@ -12,6 +12,6 @@ gate() { # gate <dir> <name>
   grep -qE "^ℹ skipped [1-9]" "$log" && { echo "pre-commit: $2 has skipped tests, which are not allowed"; exit 1; }
 }
 
-echo "$changed" | grep -qvE '^packages/' && gate . synalla
+echo "$changed" | grep -vE '^packages/memory/' | grep -q . && gate . synalla
 echo "$changed" | grep -qE '^packages/memory/' && gate packages/memory synalla-memory
 exit 0

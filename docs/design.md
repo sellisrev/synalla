@@ -39,7 +39,7 @@ Some matches need only the owner's agent and a public offer. Others are impossib
 4. **The address is a public key no server controls.** Mailboxes are replaceable and listed in a signed record.
 5. **No required operator.** Every always-on role (relay, aggregator, bridge) can be run by several independent parties, and none can read what it holds.
 6. **Rules, not models, hold limits.** Private values are compared by protocols and deterministic code. The model interprets and drafts.
-7. **A session that reads strangers' text can't send or change memory.** Only the owner, or a rule the owner signed, sends.
+7. **A session that reads strangers' text can't send or change memory.** Strangers' text reaches a model only as a labelled parcel, and only the owner's yes to one exact message, or a standing rule the owner turned on, sends.
 8. **Any host.** Claude, OpenCode, ChatGPT, a local model or an agent runtime can drive the home.
 9. **Small, extensible format.** A message is a signed event whose type names a public schema.
 
@@ -105,6 +105,8 @@ A network built on several people's private facts is worth nothing to its first 
 | `src/entries.ts` | Circle entries and structured asks (`circle/1`): an ask matches entries on the same topic, and the type only ranks them (types overlap as descriptions of a need); an answer must be byte-for-byte a stored entry |
 | `src/succession.ts` | Recovery by social attestation: successor claims, attestations, denials, the 72-hour hold, disputes |
 | `src/didkey.ts` | Ed25519 signing and `did:key` identifiers |
+| `src/parcel.ts` | Another agent's content as a labelled parcel: chain of origins, trust as the lowest in the chain, checked fields apart from quoted free text, invisible characters removed |
+| `src/approval.ts` | The outgoing gate: standing rules, else the owner's yes or no to the fingerprint of one exact message and its recipients; no answer means no |
 | `src/net/binding.ts`, `src/net/admission.ts` | Binding between the Nostr key and the home's `did:key` (signed both ways), and tiered admission of incoming contacts |
 | `schemas/` | JSON Schemas for the objects above |
 

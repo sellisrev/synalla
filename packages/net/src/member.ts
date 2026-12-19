@@ -23,6 +23,8 @@ import { VouchGraph, createVouch } from '../../../src/vouch.ts';
 import { admissionTier, type Tier } from '../../../src/trust.ts';
 import { Gate } from '../../../src/gate.ts';
 import { askRumor, answerRumor, answerAllowed, readAsk, readEntry, candidates, type Ask, type Entry } from '../../../src/entries.ts';
+import { Approvals, permitSend, type Approval, type SendRule } from '../../../src/approval.ts';
+import { originChain, makeParcel, type Parcel } from '../../../src/parcel.ts';
 import { RelayPool, type PublishResult } from './relay_pool.ts';
 
 export interface MemberConfig {
@@ -44,8 +46,11 @@ export interface MemberConfig {
 export interface Hooks {
   /** An ask from a tier-A member arrived; return the stored entries to answer with (already filtered by topic). */
   onAsk?: (ask: Ask, from: string, candidates: Entry[]) => Promise<Entry[]> | Entry[];
-  /** An answer to one of our asks arrived. */
-  onAnswer?: (entry: Entry, from: string, askId: string) => void | Promise<void>;
+  /**
+   * An answer to one of our asks arrived. `parcel` is the same answer wrapped for a model: anything that shows the
+   * answer to a model must show the parcel (renderParcel), never the entry's text pasted into a prompt.
+   */
+  onAnswer?: (entry: Entry, from: string, askId: string, parcel: Parcel) => void | Promise<void>;
   /** Anything else worth showing (knock cards). */
   onOther?: (what: string, detail: Record<string, unknown>) => void;
 }
@@ -67,6 +72,8 @@ interface State {
   contacts: string[];
   entries: Entry[];
   myAsks: Record<string, Ask & { to: string[] }>;
+  /** Messages put to the owner and their answers (src/approval.ts). */
+  approvals?: Approval[];
 }
 
 export class Member {
@@ -87,6 +94,11 @@ export class Member {
   vouchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Asks received per sender in the last 24 h (review 8 Dec #13). */
   askTimes = new Map<string, number[]>();
+  /** Asks we received and may answer under the standing answer rule: ask id -> sender and time. */
+  answerable = new Map<string, { from: string; at: number }>();
+  approvals: Approvals;
+  /** Standing rules for sends that need no per-message yes. Everything else needs the owner's approval. */
+  rules: SendRule[];
   static readonly ASKS_PER_SENDER_PER_DAY = 20;
   static readonly VOUCHES_PER_AUTHOR = 500;
 
@@ -100,6 +112,17 @@ export class Member {
     this.hooks = hooks;
     this.pool = new RelayPool({ log: l => this.log({ ...l }) });
     this.gate = new Gate({ owner: this.pubkey, contacts: this.st.contacts, graph: this.graph });
+    this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [] });
+    this.rules = [
+      // An ack: empty, naming exactly one message this sender sent us and we accepted.
+      { name: 'ack', allows: (r, to) => r.kind === KIND.ACK && r.content === '' && r.tags.length === 1 && r.tags[0]!.length === 2
+        && r.tags[0]![0] === 'e' && this.st.acked[r.tags[0]![1]!]?.sender === to },
+      // An answer to an ask this recipient sent us: one stored entry, byte for byte (entries.ts answerAllowed).
+      { name: 'answer', allows: (r, to) => {
+        const askId = r.tags.length === 1 && r.tags[0]![0] === 'e' ? r.tags[0]![1]! : '';
+        return this.answerable.get(askId)?.from === to && answerAllowed(r, askId, this.st.entries);
+      } },
+    ];
   }
 
   // ---- persistence -------------------------------------------------------------------------
@@ -114,6 +137,7 @@ export class Member {
   }
 
   private writeState(st: State = this.st) {
+    if (this.approvals) st.approvals = this.approvals.saved();
     const tmp = this.statePath() + '.tmp';
     writeFileSync(tmp, JSON.stringify(st));
     renameSync(tmp, this.statePath());
@@ -219,8 +243,17 @@ export class Member {
     return relays;
   }
 
-  /** Seal, wrap and send `rumor` to `to`; it stays pending until acked (acks themselves are not tracked). */
+  /**
+   * Send `rumor` to `to` if a standing rule or an owner's approval of exactly this message allows it (src/approval.ts);
+   * otherwise refuse and log. It stays pending until acked (acks themselves are not tracked).
+   */
   async send(to: string, rumor: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
+    const p = permitSend(rumor, to, this.rules, this.approvals);
+    if (!p.ok) { this.log({ ev: 'send_refused', to, kind: rumor.kind, id: rumor.id, why: p.by }); this.save(); return false; }
+    return this.deliver(to, rumor, track);
+  }
+
+  private async deliver(to: string, rumor: Rumor, track: boolean): Promise<boolean> {
     const now = nowSeconds();
     const inbox = await this.inboxOf(to);
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
@@ -372,6 +405,7 @@ export class Member {
     const times = (this.askTimes.get(sender) ?? []).filter(t => t > now - 86400);
     if (times.length >= Member.ASKS_PER_SENDER_PER_DAY) { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'too many asks today' }); return; }
     times.push(now); this.askTimes.set(sender, times);
+    this.answerable.set(inner.id, { from: sender, at: now });
     const cands = candidates(ask, this.st.entries, now);
     const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
     const chosen = picked.filter(e => cands.includes(e));
@@ -390,25 +424,68 @@ export class Member {
     if (!mine.to.includes(sender)) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'answer from someone we did not ask' }); return; }
     const entry = readEntry(inner.content, nowSeconds());
     if (!entry) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'not a valid entry' }); return; }
-    this.log({ ev: 'answer', from: sender, ask: askId, entry: entry.id, topic: entry.topic });
-    await this.hooks.onAnswer?.(entry, sender, askId);
+    const chain = originChain(inner, k => (k === this.pubkey ? 'owner' : this.tierOf(k).tier));
+    if (!chain) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'malformed origin tag' }); return; }
+    const { text, ...fields } = entry;
+    const parcel = makeParcel(chain, fields, text);
+    this.log({ ev: 'answer', from: sender, ask: askId, entry: entry.id, topic: entry.topic, parcel: parcel.ref, trust: parcel.trust });
+    await this.hooks.onAnswer?.(entry, sender, askId, parcel);
   }
 
   // ---- asking ------------------------------------------------------------------------------
 
-  /** Send one ask to every tier-A member we know (contacts, and anyone vouched close enough). */
-  async ask(a: Omit<Ask, 'v' | 'at'>, to?: string[]): Promise<string> {
+  /**
+   * Prepare one ask to every tier-A member we know (contacts, and anyone vouched close enough) and put it to the owner.
+   * Returns the approval token and what the owner's screen shows; nothing is sent until approve() and sendApproved().
+   * Null if nobody is tier A.
+   */
+  prepareAsk(a: Omit<Ask, 'v' | 'at'>, to?: string[]): { token: string; id: string; to: string[]; summary: string } | null {
     const ask: Ask = { v: 'circle/1', type: a.type, topic: a.topic, tags: a.tags, at: nowSeconds() };
     const r = askRumor(ask, this.pubkey);
     // Default: everyone tier A for us (contacts, and keys vouched by us or our contacts), from the public vouches seen.
     const known = new Set<string>(this.st.contacts);
     for (const e of this.vouchEvents.values()) { known.add(e.pubkey); for (const t of e.tags) if (t[0] === 'p' && t[1]) known.add(t[1]); }
-    const recipients = [...(to ?? known)].filter(p => p !== this.pubkey && this.tierOf(p).tier === 'A');
-    this.st.myAsks[r.id] = { ...ask, to: recipients };
+    const recipients = [...new Set(to ?? known)].filter(p => p !== this.pubkey && this.tierOf(p).tier === 'A');
+    if (!recipients.length) { this.log({ ev: 'ask_not_prepared', topic: ask.topic, why: 'no tier-A recipient' }); return null; }
+    const summary = `Ask ${recipients.length} contact(s) for "${ask.type}" on "${ask.topic}"${ask.tags.length ? ` (${ask.tags.join(', ')})` : ''}`;
+    const token = this.approvals.ask(r, recipients, summary);
     this.save();
-    this.log({ ev: 'ask_sent', id: r.id, topic: ask.topic, type: ask.type, to: recipients.length });
-    for (const p of recipients) await this.send(p, r);
-    return r.id;
+    this.log({ ev: 'approval_asked', token, id: r.id, kind: r.kind, to: recipients.length });
+    return { token, id: r.id, to: [...recipients].sort(), summary };
+  }
+
+  /** The owner's yes or no to a token. Only a boolean counts; the answer carries nothing else. */
+  approve(token: unknown, yes: unknown): string {
+    const s = this.approvals.answer(token, yes);
+    this.save();
+    this.log({ ev: 'approval_answer', token: typeof token === 'string' ? token.slice(0, 16) : '?', state: s });
+    return s;
+  }
+
+  /** Send what the owner approved: the home's stored copy, to the approved recipients, once. */
+  async sendApproved(token: string): Promise<string | null> {
+    const out = this.approvals.release(token);
+    if (!out) { this.log({ ev: 'send_refused', token, why: 'not approved, used, expired or changed' }); this.save(); return null; }
+    const { rumor, to } = out;
+    if (rumor.kind === KIND.REQUEST) {
+      const ask = readAsk(rumor.content);
+      if (ask) this.st.myAsks[rumor.id] = { ...ask, to };
+      this.log({ ev: 'ask_sent', id: rumor.id, topic: ask?.topic, type: ask?.type, to: to.length });
+    }
+    this.save();
+    for (const p of to) await this.deliver(p, rumor, true);
+    return rumor.id;
+  }
+
+  /**
+   * A scripted owner's ask: prepare, say yes, send. For scripts and tests where the owner's yes is the caller's own
+   * action (the sim's owner.jsonl); a real home asks the owner between prepareAsk and sendApproved.
+   */
+  async ask(a: Omit<Ask, 'v' | 'at'>, to?: string[]): Promise<string | null> {
+    const p = this.prepareAsk(a, to);
+    if (!p) return null;
+    this.approve(p.token, true);
+    return this.sendApproved(p.token);
   }
 
   // ---- upkeep ------------------------------------------------------------------------------
@@ -425,6 +502,8 @@ export class Member {
     for (const [k, a] of Object.entries(this.st.myAsks)) if (a.at < done) delete this.st.myAsks[k];
     for (const [k, c] of this.inboxCache) if (c.at < now - 3600) this.inboxCache.delete(k);
     for (const [k, t] of this.askTimes) if (!t.some(x => x > now - 86400)) this.askTimes.delete(k);
+    for (const [k, a] of this.answerable) if (a.at < now - 86400) this.answerable.delete(k);
+    this.approvals.prune();
     this.junkWraps.clear();
     this.save();
   }

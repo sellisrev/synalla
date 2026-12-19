@@ -19,3 +19,5 @@ export * from './wants.ts';
 export * from './succession.ts';
 export * from './entries.ts';
 export * from './didkey.ts';
+export * from './parcel.ts';
+export * from './approval.ts';
