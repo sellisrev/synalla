@@ -69,13 +69,21 @@ export function acceptRedemption({ invite, code, redemption, issuerSk, usedCount
   return createVouch(issuerSk, redemption.pubkey, { scope: tagValue(invite, 'scope'), via: invite.id, createdAt: t });
 }
 
+/** A subject is a key: exactly 64 lowercase hex (no suffix, padding, case change or npub form). */
+const SUBJECT = /^[0-9a-f]{64}$/;
+function checkSubject(k: unknown): asserts k is string {
+  if (typeof k !== 'string' || !SUBJECT.test(k)) throw new TypeError('subject must be a public key: 64 lowercase hex');
+}
+
 export function createVouch(issuerSk: string, subjectPubkey: string, { scope = 'general', via, createdAt }: { scope?: string | undefined; via?: string | undefined; createdAt?: number | undefined } = {}): NostrEvent {
+  checkSubject(subjectPubkey);
   const tags: string[][] = [['p', subjectPubkey], ['scope', scope]];
   if (via) tags.push(['invite', via]);
   return signEvent({ kind: KIND.VOUCH, created_at: createdAt, tags, content: '' }, issuerSk);
 }
 
 export function createUnvouch(issuerSk: string, subjectPubkey: string, { reason = '', createdAt }: { reason?: string; createdAt?: number | undefined } = {}): NostrEvent {
+  checkSubject(subjectPubkey);
   return signEvent({ kind: KIND.UNVOUCH, created_at: createdAt, tags: [['p', subjectPubkey]], content: reason }, issuerSk);
 }
 
@@ -109,7 +117,8 @@ export class VouchGraph {
       return false;
     }
     const subject = tagValue(e, 'p');
-    if (!subject || subject === e.pubkey) {
+    // A subject that isn't exactly a key is refused: the graph keys edges as "issuer>subject" (CVE-2026-31977 class).
+    if (!subject || !SUBJECT.test(subject) || subject === e.pubkey) {
       this.rejected.push(e.id);
       return false;
     }
