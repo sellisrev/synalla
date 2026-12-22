@@ -25,7 +25,7 @@ import { VouchGraph, createVouch } from '../../../src/vouch.ts';
 import { admissionTier, type Tier } from '../../../src/trust.ts';
 import { Gate } from '../../../src/gate.ts';
 import { askRumor, answerRumor, answerAllowed, readAsk, readEntry, candidates, entryText, type Ask, type Entry } from '../../../src/entries.ts';
-import { Approvals, PrivateValueRefused, permitSend, type Approval, type HeldCard, type SendRule } from '../../../src/approval.ts';
+import { Approvals, PrivateValueRefused, isBareRumor, permitSend, type Approval, type HeldCard, type Permit, type SendRule } from '../../../src/approval.ts';
 import { PrivateCheckUnavailable, privateCheck, type FoundKind, type PrivateValue } from '../../../src/private_values.ts';
 import { shapes } from './shapes.ts';
 
@@ -33,6 +33,9 @@ import { shapes } from './shapes.ts';
 const RULE_CLOCK_SLACK = 120;
 import { originChain, makeParcel, type Parcel } from '../../../src/parcel.ts';
 import { RelayPool, NOT_LEFT, type PublishResult } from './relay_pool.ts';
+
+/** A copy of the six fields the fingerprint covers, whatever else the object carries: later changes by the caller have no effect. */
+const bare = (r: Rumor): Rumor => ({ id: r.id, pubkey: r.pubkey, created_at: r.created_at, kind: r.kind, tags: r.tags.map(t => [...t]), content: r.content });
 
 export interface MemberConfig {
   name: string;
@@ -91,8 +94,10 @@ interface State {
   /** wrap id -> inner id and sender, for re-acking a republished wrap. Pruned with seenWraps. */
   wrapInner: Record<string, { inner: string; sender: string; kind: number; lastAck: number }>;
   /** Inner ids we accepted and acked, with the sender and re-ack count (only these may ever be re-acked). */
-  acked: Record<string, { sender: string; first: number; lastAck: number; reacks: number }>;
+  acked: Record<string, { sender: string; first: number; lastAck: number; reacks: number; sent: number }>;
   seenInner: Record<string, number>;
+  /** Ids of messages dated before this may have been forgotten, whatever the replay window was then: such messages are refused. */
+  forgotten?: number;
   pending: Record<string, Pending>;
   delivered: Record<string, { to: string; kind: number; first: number; ackedAt: number; attempts: number }>;
   failed: Record<string, { to: string; kind: number; first: number; reason: string }>;
@@ -138,6 +143,8 @@ export class Member {
   private readonly claim = randomHex(16);
   static readonly ASKS_PER_SENDER_PER_DAY = 20;
   static readonly VOUCHES_PER_AUTHOR = 500;
+  /** Acks that ever leave for one message, whoever asks for them: the first and three more. */
+  static readonly ACKS_PER_MESSAGE = 4;
 
   constructor(cfg: MemberConfig, hooks: Hooks = {}) {
     // Unset options keep their defaults (an explicit undefined must not overwrite them).
@@ -154,11 +161,17 @@ export class Member {
     this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [],
       check: privateCheck({ values: () => this.hooks.privateValues ? this.hooks.privateValues() : [], shapes }) });
     this.leftOver = this.approvals.notSent();
+    if (this.approvals.unreadable) this.log({ ev: 'approvals_unreadable', n: this.approvals.unreadable });
     if (!hooks.privateValues) this.log({ ev: 'private_values', connected: false });
     this.rules = [
-      // An ack: empty, naming exactly one message this sender sent us and we accepted.
-      { name: 'ack', allows: (r, to) => r.pubkey === this.pubkey && Math.abs(r.created_at - nowSeconds()) <= RULE_CLOCK_SLACK && r.kind === KIND.ACK && r.content === '' && r.tags.length === 1 && r.tags[0]!.length === 2
-        && r.tags[0]![0] === 'e' && this.st.acked[r.tags[0]![1]!]?.sender === to },
+      // An ack: empty, naming exactly one message this sender sent us and we accepted, a few times at most.
+      { name: 'ack', allows: (r, to) => {
+        if (r.pubkey !== this.pubkey || Math.abs(r.created_at - nowSeconds()) > RULE_CLOCK_SLACK || r.kind !== KIND.ACK || r.content !== '' || r.tags.length !== 1 || r.tags[0]!.length !== 2 || r.tags[0]![0] !== 'e') return false;
+        const a = this.st.acked[r.tags[0]![1]!];
+        if (a?.sender !== to || a.sent >= Member.ACKS_PER_MESSAGE) return false;
+        a.sent++;
+        return true;
+      } },
       // An answer to an ask this recipient sent us: one stored entry, byte for byte (entries.ts answerAllowed), that
       // matched the ask when it arrived, each entry once per ask.
       { name: 'answer', allows: (r, to) => {
@@ -200,7 +213,7 @@ export class Member {
   }
 
   private load(): State {
-    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; return st; }
+    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; for (const a of Object.values(st.acked)) a.sent ??= 1 + a.reacks; return st; }
     const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, lastWrapAt: 0, contacts: [], entries: [], myAsks: {} };
     this.writeState(st);
     return st;
@@ -234,7 +247,7 @@ export class Member {
     appendFileSync(join(this.cfg.dir, 'sent.jsonl'), JSON.stringify({ t: new Date().toISOString(), ...o }) + '\n');
   }
 
-  setEntries(entries: Entry[]) { this.st.entries = entries; this.save(); }
+  setEntries(entries: Entry[]) { this.st.entries = structuredClone(entries); this.save(); }
   setContacts(pubkeys: string[]) {
     this.st.contacts = [...new Set(pubkeys)];
     this.gate.contacts = new Set(this.st.contacts);
@@ -328,13 +341,14 @@ export class Member {
    * otherwise refuse and log. It stays pending until acked (acks themselves are not tracked; a message the owner
    * approved always is).
    */
-  async send(to: string, rumor: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
+  async send(to: string, given: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
     this.mustBeCurrent();
     const giveBack = this.approvals.checkpoint();
-    const p = this.withCards(() => permitSend(rumor, to, this.rules, this.approvals));
-    if (!p.ok) {
-      this.log({ ev: 'send_refused', to, kind: rumor.kind, why: p.by, ...(p.kinds ? { kinds: p.kinds } : { id: rumor.id }) });
-      if (p.kinds) this.showHeld(this.approvals.hold(rumor, to, 'An answer from your shareable list', p.kinds, 'rule'));
+    const rumor = isBareRumor(given) ? bare(given) : null; // the copy is what is checked and sealed
+    const p: Permit = rumor ? this.withCards(() => permitSend(rumor, to, this.rules, this.approvals)) : { ok: false, by: 'not a bare rumor with a matching id' };
+    if (!rumor || !p.ok) {
+      this.log({ ev: 'send_refused', to, kind: given?.kind, why: p.by, ...(!p.ok && p.kinds ? { kinds: p.kinds } : { id: given?.id }) });
+      if (rumor && !p.ok && p.kinds) this.showHeld(this.approvals.hold(rumor, to, 'An answer from your shareable list', p.kinds, 'rule'));
       this.save();
       return false;
     }
@@ -382,8 +396,7 @@ export class Member {
 
   /** `allowed`: the kinds of private value the owner allowed in this exact message. Anything else found here stops it. */
   private async deliver(to: string, given: Rumor, track: boolean, allowed: readonly FoundKind[] = [], giveBack: (to: string[]) => void = () => {}): Promise<boolean> {
-    // Only the six fields the fingerprint covers are sealed, whatever else the object carries.
-    const rumor: Rumor = { id: given.id, pubkey: given.pubkey, created_at: given.created_at, kind: given.kind, tags: given.tags, content: given.content };
+    const rumor = bare(given);
     if (track) {
       const [key] = this.queue([to], rumor, allowed, giveBack);
       return key !== undefined && await this.tryOnce(key);
@@ -523,7 +536,7 @@ export class Member {
   }
 
   private async accept(innerId: string, sender: string, now: number) {
-    this.st.acked[innerId] = { sender, first: now, lastAck: now, reacks: 0 };
+    this.st.acked[innerId] = { sender, first: now, lastAck: now, reacks: 0, sent: 0 };
     this.save();
     await this.ack(innerId, sender);
   }
@@ -561,7 +574,7 @@ export class Member {
       await this.maybeReack(inner.id, sender, now);
       return;
     }
-    if (inner.created_at < now - this.cfg.replayTtlSeconds) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'too old' }); return; }
+    if (inner.created_at < Math.max(now - this.cfg.replayTtlSeconds, this.st.forgotten ?? 0)) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'too old' }); return; }
     if (inner.created_at > now + 300) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'dated in the future' }); return; }
     this.st.seenInner[inner.id] = now;
     this.save();
@@ -608,11 +621,15 @@ export class Member {
     times.push(now); this.askTimes.set(sender, times);
     const cands = candidates(ask, this.st.entries, now);
     this.answerable.set(inner.id, { from: sender, at: now, matching: new Set(cands.map(entryText)), sent: new Set() });
-    const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
-    const chosen = picked.filter(e => cands.includes(e));
+    // The hook gets copies and only its choice counts, so it can't change what the owner stored.
+    const offered = structuredClone(cands);
+    const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, [...offered]) ?? []) : [];
+    const chosen = picked.flatMap(e => cands[offered.indexOf(e)] ?? []);
     this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.length });
     for (const e of chosen) {
-      const r = answerRumor(inner.id, e, this.pubkey, now);
+      const at = nowSeconds(); // choosing can take long: an answer is dated when it is sent, not when the ask came
+      if (e.expires <= at) { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'the entry expired meanwhile' }); continue; }
+      const r = answerRumor(inner.id, e, this.pubkey, at);
       if (!answerAllowed(r, inner.id, this.st.entries)) { this.log({ ev: 'outgoing_check_blocked', to: sender, ask: inner.id }); continue; }
       await this.send(sender, r);
     }
@@ -755,6 +772,8 @@ export class Member {
   prune() {
     const now = nowSeconds();
     const keep = this.cfg.replayTtlSeconds + 2 * 86400;
+    // A message can be dated up to 300 s after it was seen. This only ever refuses more than the window itself does once the window is made longer.
+    this.st.forgotten = Math.max(this.st.forgotten ?? 0, now - keep + 300);
     for (const m of [this.st.seenWraps, this.st.seenInner]) for (const [k, at] of Object.entries(m)) if (at < now - keep) delete m[k];
     for (const k of Object.keys(this.st.wrapInner)) if (this.st.seenWraps[k] === undefined) delete this.st.wrapInner[k];
     for (const [k, a] of Object.entries(this.st.acked)) if (a.first < now - keep) delete this.st.acked[k];

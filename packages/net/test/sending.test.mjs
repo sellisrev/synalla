@@ -205,3 +205,84 @@ test('a home that ended between the yes and the sending tells the owner at the n
   assert.deepEqual(b.m.notSent().map(x => x.token), [token]);
   await b.m.sendApproved(token); assert.deepEqual(b.m.notSent(), []); b.m.stop();
 });
+
+// ---- what is checked is what is sealed ----
+
+const askOf = (o = {}) => ({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds(), ...o });
+const entry = (o = {}) => ({ v: 'circle/1', id: 'pump', type: 'lend', topic: 'bike-repair', tags: [], text: 'I can lend a pump.', expires: nowSeconds() + 3600, ...o });
+const receive = async (m, p, r) => { await m.onWrap(giftWrap(r, p.sk, m.pubkey), 'r'); return r; };
+const got = (out, p, kind) => out.map(w => unwrap(w, p.sk).inner).filter(r => r.kind === kind);
+/** Run `f` with the clock `seconds` ahead of now, more so each time later() is called. */
+async function shifted(f) { const real = Date.now; let by = 0; Date.now = () => real() + by * 1000; try { await f(s => { by += s; }); } finally { Date.now = real; } }
+
+test('changing a message after send() was called changes nothing: the approved text goes out, for acks too', async () => {
+  const { m, out } = mk(), a = peer(), r = makeRumor({ kind: 14, created_at: nowSeconds(), tags: [['e', 'x']], content: 'hello' }, m.pubkey);
+  approved(m, a.pk, r); const p = m.send(a.pk, r); r.tags[0].push('later'); r.tags.push(['note', 'later']); await p;
+  assert.deepEqual(got(out, a, 14)[0].tags, [['e', 'x']]);
+  m.setContacts([a.pk]); const q = await receive(m, a, askRumor(askOf(), a.pk));
+  const ack = makeRumor({ kind: 8444, created_at: nowSeconds(), tags: [['e', q.id]], content: '' }, m.pubkey);
+  const s = m.send(a.pk, ack, { track: false }); ack.tags.push(['note', 'later']); await s;
+  assert.ok(got(out, a, 8444).every(x => x.tags.length === 1)); m.pool.close();
+});
+
+test('tags with a toJSON of their own are refused: they could pass the check and seal something else', async () => {
+  const { m, out } = mk(), a = peer(); m.setContacts([a.pk]); const q = await receive(m, a, askRumor(askOf(), a.pk)), n = out.length;
+  for (const inner of [false, true]) {
+    const tags = [['e', q.id]]; (inner ? tags[0] : tags).toJSON = () => ['other'];
+    assert.equal(await m.send(a.pk, makeRumor({ kind: 8444, created_at: nowSeconds(), tags, content: '' }, m.pubkey), { track: false }), false);
+  }
+  assert.equal(out.length, n); m.pool.close();
+});
+
+test('the hook that picks answers, and the caller of setEntries, can\'t change the stored entries', async () => {
+  const { m, out } = mk(), a = peer(), mine = entry(); m.setContacts([a.pk]); m.setEntries([mine]); mine.text = 'changed';
+  m.hooks.onAsk = (_a, _f, c) => { c[0].text = 'changed'; c[0].tags.push('x'); return c; };
+  await receive(m, a, askRumor(askOf(), a.pk)); await receive(m, a, askRumor(askOf({ tags: ['x'] }), a.pk));
+  assert.deepEqual(got(out, a, 8443).map(r => JSON.parse(r.content).text), ['I can lend a pump.', 'I can lend a pump.']);
+  assert.equal(m.st.entries[0].text, 'I can lend a pump.'); m.pool.close();
+});
+
+test('an answer that took long to choose is dated when it is sent, and goes out; an entry that expired meanwhile doesn\'t stop the others', () => shifted(async later => {
+  const { m, out } = mk(), a = peer(); m.setContacts([a.pk]); m.setEntries([entry({ id: 'a-short', expires: nowSeconds() + 200 }), entry()]);
+  m.hooks.onAsk = async (_a, _f, c) => { later(600); return c; };
+  await receive(m, a, askRumor(askOf(), a.pk));
+  const answers = got(out, a, 8443);
+  assert.deepEqual(answers.map(r => JSON.parse(r.content).id), ['pump']); assert.ok(nowSeconds() - answers[0].created_at < 5); m.pool.close();
+}));
+
+test('at most four acks ever leave for one message, whoever asks for them, also after a restart', async () => {
+  const { m, dir, out } = mk(), a = peer(); m.setContacts([a.pk]); const q = await receive(m, a, askRumor(askOf(), a.pk));
+  const more = async x => { let n = 0; for (let i = 0; i < 20; i++) if (await x.send(a.pk, makeRumor({ kind: 8444, created_at: nowSeconds() - i, tags: [['e', q.id]], content: '' }, x.pubkey), { track: false })) n++; return n; };
+  assert.equal(await more(m), 3); assert.equal(got(out, a, 8444).length, 4);
+  const b = mk({ dir }); assert.equal(await more(b.m), 0); b.m.pool.close();
+});
+
+test('a longer replay window than before doesn\'t let an old, forgotten ask in again; new ones still come in', () => shifted(async later => {
+  const day = 86400, pick = { onAsk: (_a, _f, c) => c }, a = peer(), one = mk({ replayTtlSeconds: day, hooks: pick });
+  one.m.setContacts([a.pk]); one.m.setEntries([entry({ expires: nowSeconds() + 100 * day })]);
+  const old = askRumor(askOf(), a.pk); await receive(one.m, a, old); later(4 * day); one.m.prune(); one.m.stop();
+  const b = mk({ dir: one.dir, replayTtlSeconds: 10 * day, hooks: pick }); await receive(b.m, a, old);
+  assert.equal(got(b.out, a, 8443).length, 0);
+  await receive(b.m, a, askRumor(askOf({ at: nowSeconds() - day }), a.pk)); assert.equal(got(b.out, a, 8443).length, 1); b.m.pool.close();
+}));
+
+// ---- the state file ----
+
+test('a state file written before these fields existed loads: a waiting message goes out, an approval still works', async () => {
+  const one = mk(), a = peer(), { token } = approved(one.m, a.pk), w = approved(one.m, a.pk, note(one.m, 'waiting')); one.m.inboxOf = async () => []; await one.m.sendApproved(w.token);
+  one.m.setContacts([a.pk]); const q = await receive(one.m, a, askRumor(askOf(), a.pk)); one.m.stop();
+  const path = join(one.dir, 'state.json'), st = JSON.parse(readFileSync(path, 'utf8'));
+  for (const p of Object.values(st.pending)) { delete p.unsent.tried; p.attempts ||= 1; p.last = 0; } for (const x of Object.values(st.acked)) delete x.sent; delete st.forgotten;
+  writeFileSync(path, JSON.stringify(st));
+  const other = [], b = mk({ dir: one.dir, hooks: { onOther: (k, d) => other.push(d) } });
+  assert.equal(b.m.st.acked[q.id].sent, 1);
+  await b.m.retryPending(); assert.equal(b.out.length, 1); assert.ok(await b.m.sendApproved(token)); assert.equal(b.out.length, 2); b.m.pool.close();
+});
+
+test('an approval in the state file that can\'t be read is left out; the home starts and the others still work', async () => {
+  const one = mk(), a = peer(), bad = approved(one.m, a.pk), good = approved(one.m, a.pk, note(one.m, 'good')); one.m.stop();
+  const path = join(one.dir, 'state.json'), st = JSON.parse(readFileSync(path, 'utf8'));
+  st.approvals.find(x => x.token === bad.token).rumor.tags = [null]; writeFileSync(path, JSON.stringify(st));
+  const b = mk({ dir: one.dir }); assert.ok(b.events().some(e => e.ev === 'approvals_unreadable' && e.n === 1));
+  assert.equal(await b.m.sendApproved(bad.token), null); assert.ok(await b.m.sendApproved(good.token)); b.m.pool.close();
+});
