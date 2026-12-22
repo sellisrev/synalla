@@ -163,13 +163,83 @@ export const NUMBER_WORDS = set('nr no number nummer hausnummer num numero n');
 /** Words about a school that do not say which one. */
 export const SCHOOL_WORDS = set(`communale communal municipale ec elem volksschule vs schule schulen volkssch grundsch gs ec school schools primary elementary junior senior high scoil secondary middle grundschule gymnasium kindergarten kita krippe hort mittelschule hauptschule
   realschule gesamtschule oberschule nms ms ahs hak htl bg brg ecole maternelle elementaire primaire college lycee creche nursery preschool playschool academy national infant infants boys girls
+  primarschule primar sekundarschule sekundar kantonsschule kanti bezirksschule tagesschule oberstufe oberstufenzentrum orientierungsschule schulhaus schulhauses schulhauser schulgebaude schulzentrum schulcampus bildungscampus
+  ganztagsschule gemeinschaftsschule gemeinschaftsgrundschule stadtteilschule forderschule sonderschule werkrealschule berufsschule berufskolleg fachschule fachoberschule handelsschule handelsakademie internat kolleg vorschule
+  kinderkrippe krabbelstube krabbelgruppe kindertagesstatte tagesstatte kindertagesheim kinderhaus kinderladen spielgruppe kiga kigas kitas waldkindergarten ggs kgs igs gms hlw wmk wms borg hib asos
+  scolaire athenee institut institution fondamentale secondaire gymnase garderie collegial cegep externat pensionnat polyvalente
+  prep preparatory grammar comprehensive juniors convent gaelscoil gaelcholaiste colaiste bunscoil meanscoil naionra collegiate kindergarden playgroup prekindergarten
   creche campus klasse class grade montessori waldorf steiner international bilingual bilingue community catholic public private privat private prive privee university universitat universite uni hochschule fakultat faculte campus swimming music musikschule`);
 /** What a child does with a school: "starts at", "geht in die", "entre à". */
 export const ATTENDS = set('starts start starting goes go going attends attend attending enrolled joins joining geht gehen besucht besuchen kommt startet beginnt eingeschult va vont entre entrent inscrit inscrite scolarise pickup pick picking drop dropping dropped abholen bringen rentree pupil student eleve');
 /** Said beside a school's name: "Kenyongasse parents", "class 1b in ...". */
-export const SCHOOL_LIFE = set('class klasse classe year grade teacher lehrerin lehrer maitresse maitre kids parents eltern pta kiga children kinder pupils schuler eleves pickup abholung sortie');
+export const SCHOOL_LIFE = set('class klasse classe year grade teacher lehrerin lehrer maitresse maitre kids parents eltern pta kiga children enfants kinder mums dads mamas papas pupils schuler eleves pickup abholung sortie');
 export const SAINT = set('st saint sainte ste sankt');
+/** Beside a saint's name, these say that no school is meant. */
+export const CHURCH = set('church kirche pfarrkirche pfarre pfarrei kapelle eglise chapelle paroisse parish chapel cathedral hospital hopital krankenhaus spital clinic klinik');
 /** People schools are named after everywhere: such a name needs the school beside it. */
 export const FIGURES = set('victor hugo jules ferry jean jaures louis pasteur goethe schiller kennedy lincoln einstein marie pierre curie moliere mozart beethoven washington jefferson roosevelt sacre coeur sacred heart joseph marie mary josef johannes martin luther king anne frank saint exupery');
 const SCHOOL_FILLER = set('de du des la le les l der die das den dem of the and und et in im am an zu a s');
 export const schoolGeneric = (w: string): boolean => SCHOOL_WORDS.has(w) || SCHOOL_FILLER.has(w) || SAINT.has(w) || w.length < 2;
+
+/**
+ * Only about school: said in the same sentence as a word of the school's name, it is the school that is meant. German
+ * words beginning with Schul-, Eltern- and Klassen- count as well.
+ */
+export const SCHOOL_TALK = set(`school schools schoolrun headteacher headmaster headmistress teacher teachers homework pta playground classroom classmates classmate schoolmates pupil pupils nursery kindergarten uniform assembly
+  volksschule grundschule mittelschule primarschule gymnasium kindergarten kita krippe hort schule hausaufgaben hausubung unterricht lehrer lehrerin lehrerinnen mitschuler mitschulerin schuler schulerin schulerinnen pausenhof pausenplatz
+  laternenfest laternenumzug raabeliechtliumzug rabeliechtliumzug sankt-martinsumzug zeugnis erstklassler erstklasslerin elternabend klasse
+  ecole ecoles college lycee maternelle creche cantine cartable kermesse maitresse maitre eleve eleves instituteur institutrice professeur classe classes cp recre recreation directrice directeur direktorin direktor nachmittagsbetreuung eingeschrieben rentree devoirs garderie periscolaire`);
+
+/** Before or after a name, not part of it. */
+export const TITLES = set('dr mag prof dipl ing mba msc bsc phd ma ba md jr sr');
+
+// ---- a first name that is also a word, opening a sentence ("Daisy has a nut allergy") ----
+
+/** Everyday words given as first names. Listed alone, such a word is taken for a first name, not a surname. */
+export const GIVEN_WORDS = set(`rose rosa daisy lily lilie poppy violet violette iris ivy heather hazel holly olive olivier rosemary marguerite capucine jacinthe hortense fern willow rowan ash jasper amber ruby pearl jade opal ginger basil sage
+  hope faith grace joy melody harmony carol crystal destiny trinity dawn eve aurora aurore aube aria nova sky skye star stella luna sol paz luz mar river brook glen dale cliff clay forest summer autumn april may june august mai juin avril
+  mark art bill rob sue drew chase chance grant jay guy dean earl duke prince max min miles pierce skip chip buddy buster sandy candy cherry peach coco robin wren martin merle colombe hunter mason carter cooper tanner harper piper
+  parker taylor tyler page reed grey rusty wolf falk linde ernst frank kai heide jean pierre clement clemence prudence constance constant victoire victor gloire desire aime modeste severe loup ange noel pascal prune cerise fleur ambre
+  paris austin dallas chelsea savannah sydney charlotte florence georgia victoria adelaide sofia madison lincoln jackson phoenix denver houston penny sienna will major lance`);
+/** Of these, words for an idea, a material, money: they open a sentence without an article ("Hope is not lost"). */
+export const IDEAS = set(`hope faith grace joy art bill grant chance chase harmony melody destiny crystal ginger basil sage rosemary olive cherry peach clay page major min sky dawn noel river forest cliff dale sol mar luz paz cerise`);
+/** Small words that may stand between the name and its verb. */
+export const BEFORE_VERB = set('ne n se s me m nous vous lui y also just really still always never only even already now');
+export const VERBS_BE = set('is was isn wasn ist war est etait sera wird');
+export const VERBS_HAVE = set('has had hasn hat hatte a avait aura');
+/** Only people do this, whatever else the word means. */
+export const PERSON_VERBS = set(`forgot forgets cried cries slept ate drank wore vergass vergisst weint weinte schlaft isst hustet oublie pleure pleurait dort tousse`);
+/** "needs a lift", "needs you", but not "needs pruning". */
+export const VERBS_NEED = set('needs needed braucht');
+export const AFTER_NEED = set('a an her his some help you someone more new ein eine einen neue neuen hilfe noch');
+/** Behind "can", "will", "kann": what people do, for a word that is also an idea. */
+export const ACTIONS = set('come join attend eat bring wait swim play visit stay go make kommen mitkommen essen bringen mitgehen mitmachen warten venir manger participer rester aller jouer');
+/** What people do, and now and then a thing. */
+export const VERBS = set(`lost loses needn wears wore can could cannot couldn will won would wouldn should must may might does doesn did didn left leaves asked asks told tells said says thinks thought made makes found finds came comes went goes
+  fell falls broke breaks cried cries felt feels eats drinks sleeps got gets took takes brought brings started starts turned turns lives lived plays played sings sang dances danced draws drew paints painted swims swam rides rode
+  reads wants wanted loves loved likes liked hates hated enjoyed enjoys misses missed knows knew learnt learned hopes hoped wishes sends sent wrote writes attends joined joins saw sees met meets hurt hurts caught threw spoke speaks talks talked keeps kept
+  kommt kam geht ging mochte mag muss musste kann konnte darf durfte will wollte soll sollte wurde fehlt fehlte verliert verlor freut fuhlt sagt sagte fragt fragte meint findet fand macht machte tragt trug ass trinkt schlief
+  spielt spielte singt sang tanzt malt malte schwimmt fahrt fuhr liest las lernt lernte liebt liebte hasst wohnt wohnte schreibt schrieb bringt brachte nimmt nahm bleibt blieb startet beginnt feiert wunscht wartet
+  va vient veut voulait peut pouvait doit devait aimerait voudrait pourra viendra ira fera devra commence fait fera fete souffre reste arrive arrivera adore aime deteste prefere porte dormait mange boit joue jouait chante danse
+  dessine nage lit ecrit apprend sait sent dit demande pense croit trouve cherche perd prend prendra rentre revient part partira habite remercie attend attendait envoie`);
+/** After "is": a state only a person is in. */
+export const PERSON_IS = set(`allergic sick ill unwell poorly tired hungry thirsty shy scared afraid excited nervous upset sad happy sorry sleeping asleep awake coming going starting staying visiting turning learning playing bringing wearing looking feeling having doing getting
+  running waiting ready late absent away home here back off vegetarian vegan coeliac celiac diabetic asthmatic autistic dyslexic five six seven eight nine ten eleven twelve
+  krank allergisch mude hungrig schuchtern traurig aufgeregt erkaltet verkuhlt gesund wieder heute morgen gerade daheim zuhause bei noch unterwegs fertig dabei begeistert vegetarierin vegetarier vegan sechs sieben acht neun zehn elf zwolf
+  malade allergique fatiguee fatigue contente content triste timide absente absent chez partie parti rentree rentre arrivee arrive tombee tombe nee inscrite inscrit enrhumee enrhume prete pret impatiente impatient ravie ravi desolee desole vegetarienne vegetarien
+  asthmatique diabetique dyslexique`);
+/** After French "a": what follows "has", not "à" ("Rose à vendre"). */
+export const AFTER_A = set(`un une des oublie perdu laisse mange vomi dormi pleure adore aime fait dit eu ete pris mis vu lu bu recu appris demande commence fini termine casse trouve gagne joue chante dessine ecrit envoye peur faim soif froid chaud mal besoin envie hate sommeil
+  tres trop bien beaucoup encore deja toujours aussi enfin attrape rate choisi grandi rencontre passe essaye voulu pu su du tousse decide prefere invite deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze`);
+/** Anywhere behind the verb, these say that the sentence is about a person, a child above all. */
+export const PERSON_SIGNS = set(`allergy allergies allergic fever temperature cough flu chickenpox nits asthma tummy headache toothache sick ill unwell poorly birthday homework doudou teddy lunchbox coat jacket shoes shoe gloves mittens scarf glasses backpack nappy nap bedtime
+  dentist forgotten vergessen oublie
+  fieber allergie allergien allergisch husten schnupfen grippe scharlach windpocken lause asthma bauchweh bauchschmerzen kopfweh kopfschmerzen krank geburtstag hausaufgaben jacke mutze schuhe schuh handschuhe schal brille rucksack jausenbox brotdose
+  kuscheltier schnuller zahnarzt kinderarzt
+  fievre toux grippe varicelle rhume gastro poux asthme malade allergique anniversaire devoirs manteau veste chaussures chaussure gants echarpe bonnet lunettes cartable biberon tetine dentiste pediatre`);
+/** The same, but also said of a month, a town or a tree. */
+export const PERSON_SIGNS_LOOSE = set(`doctor swimming ballet gymnastics piano violin guitar recorder lesson lessons class school nursery friend friends mum mom dad mummy daddy brother sister grandma grandpa
+  arzt schwimmkurs turnen flotenunterricht klavier schule kindergarten kita freundin freund mama papa oma opa bruder schwester
+  medecin piscine danse piano violon solfege ecole maternelle creche copine copain copains copines maman papa mamie papi frere soeur`);
+/** After a name that is no month, place or German noun, one of these says as much. */
+export const PRONOUNS = set('she he her his him hers sie ihr ihre ihren ihrem er sein seine seinen seinem elle son sa ses');

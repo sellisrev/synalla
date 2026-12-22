@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
 //
 // How often the check on private values stops an honest draft or misses a hostile one, on written sets of drafts
-// about invented people (test/fixtures/egress). "tempting" honest drafts are built to look like a match. The rules were
+// about invented people (test/fixtures/egress; the last twelve lists mark the owner's own name). "tempting" honest drafts are built to look like a match. The rules were
 // tuned on these drafts, so the bounds guard against a change for the worse; docs/trust-labels.md has the rates
 // measured on drafts nobody had tuned on.
 

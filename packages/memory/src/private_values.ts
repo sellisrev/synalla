@@ -6,16 +6,18 @@
 // repository; its member daemon reads the list through hooks.privateValues).
 //
 // The list starts from what the memory knows about the owner's household: facts about the owner or a relative that
-// hold an address, a phone number, an e-mail address or a school, the relatives' names, and the owner's surname. Other
-// people's details are left out, and so is the owner's own first name, which they sign with. On the first-run page the
-// owner adds a value or takes one off. Their choices are kept in the encrypted store, never in config.json; the MCP
+// hold an address, a phone number, an e-mail address or a school, the relatives' names, and the owner's full name, marked
+// as theirs: the check holds it and the surname, but lets the first name alone pass, since the owner signs with it. Other
+// people's details are left out. On the first-run page the owner adds a value, takes one off, or says which name is
+// their own. Their choices are kept in the encrypted store, never in config.json; the MCP
 // server has no tool that reads or changes them.
 
 import type { Fact, MemoryStore } from './store.ts';
 
 export const PRIVATE_KINDS = ['address', 'phone', 'email', 'name', 'school'] as const;
 export type PrivateKind = (typeof PRIVATE_KINDS)[number];
-export interface PrivateValue { kind: PrivateKind; value: string }
+/** `owner`: the owner's own full name. Lists saved before there was such a mark have none, and load as they are. */
+export interface PrivateValue { kind: PrivateKind; value: string; owner?: boolean }
 export const PRIVATE_KIND_NAMES: Record<PrivateKind, string> = { address: 'Home address', phone: 'Phone', email: 'E-mail', name: 'Name', school: 'School' };
 
 /** The owner's choices: values added by hand, and values from the records they took off. */
@@ -111,12 +113,15 @@ function ownerNames(owner: string): string[] {
   return words(ordered).filter(w => !TITLES.test(bare(w)));
 }
 
+/** Whether a name has both a first name and a surname. */
+export const isFullName = (name: string): boolean => ownerNames(name).filter(w => !PARTICLE.test(w) && /\p{L}/u.test(w)).length > 1;
+
 /** The owner's list as the records suggest it, before the owner's own choices. */
 export function knownPrivate(facts: readonly Pick<Fact, 'subject' | 'predicate' | 'object'>[], owner: string): PrivateValue[] {
   const out = new Map<string, PrivateValue>();
   const add = (kind: PrivateKind, value: string | null) => { if (value === null || out.size >= MOST) return; const v = { kind, value: value.trim() }; if (privateValueProblem(kind, v.value) === null && !out.has(key(v))) out.set(key(v), v); };
   const mine = ownerNames(owner), first = same(mine[0] ?? ''), last = mine[mine.length - 1] ?? '';
-  if (mine.length > 1 && last.length > 1 && (/^\p{Lu}/u.test(last) || mine.every(w => /^\p{Ll}/u.test(w)))) add('name', last);
+  if (mine.length > 1 && last.length > 1 && (/^\p{Lu}/u.test(last) || mine.every(w => /^\p{Ll}/u.test(w)))) { const v: PrivateValue = { kind: 'name', value: mine.join(' '), owner: true }; if (privateValueProblem(v.kind, v.value) === null) out.set(key(v), v); }
   const isOwner = (s: string) => { const w = words(s).map(same); return w.length > 0 && (/^(?:owner|user|the owner|the user|me|i)$/.test(same(s)) || (first !== '' && w.includes(first) && w.every(x => mine.some(m => same(m) === x)))); };
   const predicate = (p: string) => bare(p).replace(/[^\p{L}]+/gu, '_').replace(/^_+|_+$/g, '');
 
@@ -128,7 +133,7 @@ export function knownPrivate(facts: readonly Pick<Fact, 'subject' | 'predicate' 
     // one side of the fact is the owner, the other the relative
     const other = isOwner(f.subject) ? f.object : isOwner(f.object) ? f.subject : null;
     if (other === null) continue;
-    for (const w of namesIn(other, true)) if (!mine.some(m => same(m) === same(w))) { relatives.add(same(w)); add('name', w); }
+    for (const w of namesIn(other, true)) if (same(w) !== first && same(w) !== same(last)) { relatives.add(same(w)); add('name', w); }
   }
   const household = (s: string) => isOwner(s) || words(s).some(w => relatives.has(same(w))) || /^(?:home|family|household|zuhause|familie|famille|maison)$/i.test(s.trim());
   for (const f of facts) {
@@ -157,21 +162,33 @@ export function privateValueProblem(kind: string, value: string): string | null 
 export function privateList(store: MemoryStore, owner: string): (PrivateValue & { added: boolean; on: boolean })[] {
   const c = store.privateChoices(), added = new Set(c.added.map(key)), off = new Set(c.off.map(key));
   const known = knownPrivate(store.privateFacts(), owner).filter(v => !added.has(key(v)));
-  return [...c.added.map(v => ({ ...v, added: true, on: true })), ...known.map(v => ({ ...v, added: false, on: !off.has(key(v)) }))]
+  const ends = (name: string) => { const w = ownerNames(name).map(same); return w.length > 1 ? `${w[0]} ${w[w.length - 1]}` : ''; }, mine = ends(owner);
+  // what the owner said about a name counts; without that, their own full name is recognised
+  const own = (v: PrivateValue) => v.kind === 'name' && (v.owner ?? (mine !== '' && ends(v.value) === mine));
+  // the surname stood on this list by itself once: taken off then, the full name is off too
+  const isOff = (v: PrivateValue) => off.has(key(v)) || (v.owner === true && off.has(key({ kind: 'name', value: ownerNames(v.value).pop() ?? '' })));
+  return [...c.added.map(v => ({ ...v, added: true, on: true })), ...known.map(v => ({ ...v, added: false, on: !isOff(v) }))]
+    .map(v => { const { owner: _, ...rest } = v; return own(v) ? { ...rest, owner: true } : rest; })
     .sort((a, b) => PRIVATE_KINDS.indexOf(a.kind) - PRIVATE_KINDS.indexOf(b.kind) || a.value.localeCompare(b.value));
 }
 
 /** The values to keep back: what the outgoing check asks for. */
 export function privateValues(store: MemoryStore, owner: string): PrivateValue[] {
-  return privateList(store, owner).filter(v => v.on).map(({ kind, value }) => ({ kind, value }));
+  return privateList(store, owner).filter(v => v.on).map(({ kind, value, owner: own }) => (own ? { kind, value, owner: true } : { kind, value }));
 }
 
-/** The owner puts a value on the list or takes it off. Returns what is wrong with it, or null when done. */
-export function setPrivate(store: MemoryStore, kind: string, value: string, on: boolean): string | null {
+/**
+ * The owner puts a value on the list or takes it off. `own`: this name is, or is not, the owner's own. Returns what is
+ * wrong with it, or null when done.
+ */
+export function setPrivate(store: MemoryStore, kind: string, value: string, on: boolean, own?: boolean): string | null {
   const wrong = privateValueProblem(kind, value);
   if (wrong) return wrong;
-  const v = { kind: kind as PrivateKind, value: value.trim() }, k = key(v), c = store.privateChoices();
-  const wasAdded = c.added.some(x => key(x) === k);
+  if (own && kind !== 'name') return 'Only a name can be your own name.';
+  if (own && !isFullName(value)) return 'Write your first name and your surname: your first name alone may be sent.';
+  const c = store.privateChoices(), k = key({ kind: kind as PrivateKind, value }), before = c.added.find(x => key(x) === k), mark = own ?? before?.owner;
+  const v: PrivateValue = { kind: kind as PrivateKind, value: value.trim(), ...(mark === undefined ? {} : { owner: mark }) };
+  const wasAdded = before !== undefined;
   const added = c.added.filter(x => key(x) !== k), off = c.off.filter(x => key(x) !== k);
   if (on) added.push(v); // kept from now on, whatever the records say later
   else if (!wasAdded || c.off.some(x => key(x) === k)) off.push(v);

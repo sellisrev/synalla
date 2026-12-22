@@ -10,7 +10,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { looseEnd, workDetail } from './profile.ts';
-import { PRIVATE_KINDS, PRIVATE_KIND_NAMES, type PrivateValue } from './private_values.ts';
+import { PRIVATE_KINDS, PRIVATE_KIND_NAMES, isFullName, type PrivateValue } from './private_values.ts';
 import { CATEGORIES, CATEGORY_NAMES, type AgentAccess, type Category, type Preset } from './sensitivity.ts';
 
 export interface ProfileView {
@@ -24,17 +24,21 @@ export interface ProfileView {
   recoverySaved(): void;
   /** What each agent may read (sensitivity.ts): a preset in two clicks, categories one by one for those who want. */
   access?: { agents(): { id: string; name: string; access: AgentAccess }[]; set(id: string, a: AgentAccess): void };
-  /** The owner's private values (private_values.ts). `set` returns what is wrong with the value, or null. */
-  privates?: { list(): (PrivateValue & { added: boolean; on: boolean })[]; set(kind: string, value: string, on: boolean): string | null };
+  /** The owner's private values (private_values.ts). `set` returns what is wrong with the value, or null; `own` says whether a name is the owner's own. */
+  privates?: { list(): (PrivateValue & { added: boolean; on: boolean })[]; set(kind: string, value: string, on: boolean, own?: boolean): string | null };
 }
 
 function privateSection(v: ProfileView, base: string, problem: string | null): string {
   if (!v.privates) return '';
-  const row = (x: ReturnType<NonNullable<ProfileView['privates']>['list']>[number]) => `<li><p class="line">${esc(x.value)} <span class="tag">${esc(PRIVATE_KIND_NAMES[x.kind])}${x.on ? '' : ', may be sent'}</span></p>
-<form method="post" action="${base}/private" class="acts"><input type="hidden" name="kind" value="${x.kind}"><input type="hidden" name="value" value="${esc(x.value)}"><input type="hidden" name="on" value="${x.on ? 0 : 1}"><button>${x.added ? 'Remove' : x.on ? 'Not private' : 'Keep private'}</button></form></li>`;
-  return `<h2 id="private">Never sent without asking you</h2><p class="note">If a message your agent wants to send to someone contains one of these, it is stopped and you are asked first. Other spellings and phone formats are recognised; a description in other words is not. A name that is also a word (Rose, Koch) counts only where it is used as a name. Your memory filled in what it knows; add what is missing.</p>
+  const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${value}">`;
+  // whose name it is, for names that have a first name and a surname
+  const whose = (x: PrivateValue & { on: boolean }) => x.kind !== 'name' || !x.on || !isFullName(x.value) ? '' : `
+<form method="post" action="${base}/private" class="acts">${hidden('kind', 'name')}${hidden('value', esc(x.value))}${hidden('on', 1)}${hidden('own', x.owner ? 0 : 1)}<button>${x.owner ? 'My first name is private too' : 'This is my own name'}</button></form>`;
+  const row = (x: ReturnType<NonNullable<ProfileView['privates']>['list']>[number]) => `<li><p class="line">${esc(x.value)} <span class="tag">${x.owner ? 'Your own name: your first name alone may be sent' : esc(PRIVATE_KIND_NAMES[x.kind])}${x.on ? '' : ', may be sent'}</span></p>
+<form method="post" action="${base}/private" class="acts"><input type="hidden" name="kind" value="${x.kind}"><input type="hidden" name="value" value="${esc(x.value)}"><input type="hidden" name="on" value="${x.on ? 0 : 1}"><button>${x.added ? 'Remove' : x.on ? 'Not private' : 'Keep private'}</button></form>${whose(x)}</li>`;
+  return `<h2 id="private">Never sent without asking you</h2><p class="note">If a message your agent wants to send to someone contains one of these, it is stopped and you are asked first. Other spellings and phone formats are recognised; a description in other words is not. A name that is also a word (Rose, Koch) counts only where it is used as a name. You can sign with your own first name; your surname is stopped, and so is the first name of anyone else on the list. Your memory filled in what it knows; add what is missing.</p>
 ${problem ? `<p class="note" role="alert"><strong>${esc(problem)}</strong></p>` : ''}<ul>${v.privates.list().map(row).join('\n')}</ul>
-<form method="post" action="${base}/private" class="who"><label>Kind <select name="kind">${PRIVATE_KINDS.map(k => `<option value="${k}">${PRIVATE_KIND_NAMES[k]}</option>`).join('')}</select></label><input name="value" aria-label="Value to keep private" placeholder="Value to keep private" maxlength="200"><input type="hidden" name="on" value="1"><button>Add</button></form>`;
+<form method="post" action="${base}/private" class="who"><label>Kind <select name="kind">${PRIVATE_KINDS.map(k => `<option value="${k}">${PRIVATE_KIND_NAMES[k]}</option>${k === 'name' ? '<option value="own_name">My own name</option>' : ''}`).join('')}</select></label><input name="value" aria-label="Value to keep private" placeholder="Value to keep private" maxlength="200"><input type="hidden" name="on" value="1"><button>Add</button></form>`;
 }
 
 const PRESET_WORDS: Record<Preset, string> = { all: 'Everything', everyday: 'Everyday records only', custom: 'Everyday records, plus the categories ticked below' };
@@ -129,7 +133,10 @@ export async function startProfilePage(v: ProfileView): Promise<{ url: string; c
       if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : m[1] === 'done' ? { done: true } : { correction: f.get('text') ?? '' });
       else if (rest === '/name') { const n = (f.get('name') ?? '').trim(); if (n) v.setOwner(n.slice(0, 80)); }
       else if (rest === '/recovery-saved') v.recoverySaved();
-      else if (rest === '/private' && v.privates) problem = v.privates.set(f.get('kind') ?? '', f.get('value') ?? '', f.get('on') === '1');
+      else if (rest === '/private' && v.privates) {
+        const kind = f.get('kind') ?? '', own = kind === 'own_name' || f.get('own') === '1' ? true : f.get('own') === '0' ? false : undefined;
+        problem = v.privates.set(kind === 'own_name' ? 'name' : kind, f.get('value') ?? '', f.get('on') === '1', own);
+      }
       else if (/^\/access\/[a-z0-9][a-z0-9-]{0,39}$/.test(rest) && v.access) {
         const p = f.get('preset'), allow = f.getAll('allow').filter(c => (CATEGORIES as readonly string[]).includes(c)) as Category[];
         // the choice decides; the boxes count only under the third choice (boxes ticked by an earlier "everything" must

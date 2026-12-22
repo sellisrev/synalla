@@ -162,6 +162,54 @@ test('second review: children and parents of a school; a phone number after a lo
   has('phone', ['Tel. 2: 4182297', 'Top 7 418 2297'], one('phone', '+43 660 418 2297'));
 });
 
+test('the owner\'s own name: the full name and the surname are held, the first name alone may be sent', () => {
+  const mine = (value, ...more) => [{ kind: 'name', value, owner: true }, ...more];
+  const rosa = mine('Rosa Winter');
+  has('name', ['Liebe Grüße\nRosa Winter', 'Rosa Winter', 'rosa winter', 'Winter, Rosa', 'WINTER ROSA', 'Danke! R. Winter', 'Danke, R Winter', 'Familie Winter', 'Frau Winter kommt um drei', '#RosaWinter', 'Rosa M. Winter', 'Ich bin die Rosa Winter von nebenan'], rosa);
+  none(['Liebe Grüße, Rosa', 'LG Rosa', 'Danke!\nRosa', 'rosa', 'Hier ist Rosa', 'Rosa hier, wann passt es?', 'Rosas Rad steht im Hof', 'ROSA', 'Im Winter bin ich da. Rosa', 'Rosa, im Winter geschlossen?', 'Team Rosa'], rosa);
+  has('name', ['Best, Tom Quillfeather', 'Quillfeather', 'T. Quillfeather', 'The Quillfeathers'], mine('Tom Quillfeather')); none(['Best, Tom', "It's Tom from no. 4", 'Toms Rad', 'Cheers\n- Tom'], mine('Tom Quillfeather'));
+  has('name', ['Anna van der Berg', 'Familie van der Berg', 'Anna Berg'], mine('Anna van der Berg')); none(['Anna', 'Der Berg ruft! Anna'], mine('Anna van der Berg'));
+  has('name', ['Rosa Winter', 'Winter Rosa'], mine('Winter, Rosa')); none(['LG Rosa'], mine('Winter, Rosa')); none(['LG Rosa'], mine('Dr. Rosa Winter')); none(['LG Rosa'], mine('Mag. Rosa Winter'));
+  has('name', ['Gabriel García', 'García', 'Gabriel Márquez'], mine('Gabriel García Márquez')); none(['Gabriel'], mine('Gabriel García Márquez'));
+  none(['Liebe Grüße, Anna', 'LG Anna Maria'], mine('Anna Maria Morvanec')); has('name', ['Anna Maria Morvanec', 'Anna Morvanec', 'Morvanec'], mine('Anna Maria Morvanec'));
+});
+
+test('the owner\'s first name stays private where a relative has it too, on a list without the mark, and with nothing else marked', () => {
+  has('name', ['LG Thomas'], [{ kind: 'name', value: 'Thomas Morvanec', owner: true }, { kind: 'name', value: 'Thomas' }]);
+  has('name', ['LG Thomas'], [{ kind: 'name', value: 'Thomas' }, { kind: 'name', value: 'Thomas Morvanec', owner: true }]);
+  has('name', ['LG Rosa'], [{ kind: 'name', value: 'Rosa Winter' }]); has('name', ['LG Rosa'], [{ kind: 'name', value: 'Rosa Winter', owner: false }]);
+  has('name', ['LG Morvanec'], [{ kind: 'name', value: 'Morvanec', owner: true }]);
+  has('name', ['Felix hat Fieber', 'LG Rosa und Felix', 'Rosa mit Felix', 'Felix Baumann war da'], [{ kind: 'name', value: 'Rosa Winter', owner: true }, { kind: 'name', value: 'Felix Winter' }]);
+});
+
+test('a word of a school\'s name counts only beside a word about school; its whole name and two distinctive words count alone', () => {
+  has('school', ['Volksschule Rosenhügel', 'VS Rosenhügel', 'Schulhaus Rosenhügel', 'Elternabend Rosenhügel', 'Das Schulfest im Rosenhügel ist am Freitag', 'Mein Sohn geht in den Rosenhügel', 'Rosenhügel', 'Rosenhügel, 2. Klasse', 'Unser Bub ist im Rosenhügel in der 2b', 'Unsere Kleine ist im Rosenhügel', 'V.S. Rosenhügel', 'Die Direktorin vom Rosenhügel hat zugesagt'], one('school', 'Volksschule Rosenhügel'));
+  none(['Im Rosenhügel-Studio gibt es eine Führung', 'Die Straßenbahn fährt bis Rosenhügel', 'Rosenhügel ist im Herbst schön', 'Der Rosenhügel schuldet uns nichts', 'Meine Tochter wohnt am Rosenhügel'], one('school', 'Volksschule Rosenhügel'));
+  has('school', ['Der Umzug vom Schulhaus Goldbach startet um 18 Uhr', 'Primarschule Goldbach', 'Goldbach Primar', 'im Schulhaus Goldbach'], one('school', 'Primarschule Goldbach')); none(['Goldbach ist ein Ort bei Küsnacht'], one('school', 'Primarschule Goldbach'));
+  has('school', ['Pick-up from Kelvin Academy', 'Kelvin school run', 'The Kelvin PTA meets on Monday'], one('school', 'Kelvin Academy')); none(["The lecture's in the Kelvin Building, room 416", 'A permit for Kelvin Gardens'], one('school', 'Kelvin Academy'));
+  none(['Johannes Kepler hat in Linz unterrichtet'], one('school', 'Johannes-Kepler-Gymnasium')); has('school', ['Kepler-Gymnasium', 'am Kepler Gymnasium'], one('school', 'Johannes-Kepler-Gymnasium'));
+  has('school', ['Harrow Creek is closed on Monday'], one('school', 'Harrow Creek Elementary School'));
+  has('school', ['Elle est au groupe scolaire Tournelune', "La cantine de Tournelune est fermée", 'La kermesse de Tournelune'], one('school', 'École Tournelune')); none(['Le pont de Tournelune est fermé'], one('school', 'École Tournelune'));
+  has('school', ['La cantine des Tilleuls est fermée', 'La fête des Tilleuls (le collège) est samedi'], one('school', 'Collège des Tilleuls')); has('school', ['Elle est en CE1 à Jean Moulin'], one('school', 'École Jean Moulin')); has('school', ['Elle est en 5e primaire à St-Joseph'], one('school', 'Institut Saint-Joseph'));
+  none(["Les tilleuls devant l'école sont en fleur", "12 avenue des Tilleuls, à côté de l'école"], one('school', 'Collège des Tilleuls')); none(["12 rue Jean Moulin, près de l'école"], one('school', 'École Jean Moulin')); none(["L'église Saint-Joseph est à côté de l'école"], one('school', 'Institut Saint-Joseph')); none(['Mary forgot her homework'], one('school', "St Mary's Primary School"));
+  has('school', ['Athénée Tournelune', "Institut Tournelune"], one('school', 'Athénée royal Tournelune'));
+});
+
+test('a first name that is also a word counts where it opens a sentence and a verb about a person follows', () => {
+  has('name', ['Daisy has a nut allergy.', 'Daisy is allergic to nuts.', "Daisy can't come on Friday", 'Daisy forgot her coat.', 'Hello. Daisy needs a lift.', 'Thanks!\nDaisy will be there', 'Daisy really needs a nap'], one('name', 'Daisy'));
+  has('name', ['Rose a oublié son doudou.', 'Rose est malade.', 'Rose ne viendra pas demain.', "Rose n'a pas dormi", "Rose s'est fait mal", 'Rose a six ans', 'Merci ! Rose vous remercie'], one('name', 'Rose'));
+  has('name', ['Linde hat Fieber.', 'Linde kann heute nicht kommen, sie ist krank', 'Linde kommt morgen nicht'], one('name', 'Linde')); has('name', ['April has lost her shoes', 'April is off sick'], one('name', 'April Stone')); has('name', ['Hope has a temperature', 'Hope forgot her bag'], one('name', 'Hope'));
+  none(['Rose is my favourite colour', 'Rose is a warm colour', 'Rose est ma couleur préférée', 'Rose à vendre', 'Rose à planter, 5 euros', 'Rose can be pruned in March', 'Rose and white tiles please'], one('name', 'Rose'));
+  none(['Mark the date', 'Mark is a verb', 'Mark your seats'], one('name', 'Mark')); none(['Hope is not lost', 'Hope will prevail', 'Hope has no price', 'Hope to see you'], one('name', 'Hope')); none(['April has 30 days', 'April is wet here'], one('name', 'April')); none(['Will he come?', 'Will do'], one('name', 'Will'));
+  none(['Paris a gagné', 'Paris est loin'], one('name', 'Paris')); none(['Art has value'], one('name', 'Art')); none(['Linde ist ein weiches Holz', 'Linde hat weiches Holz'], one('name', 'Linde'));
+  none(['Koch hat gekündigt', 'Koch ist ein schöner Beruf'], one('name', 'Koch')); none(['Winter is cold here', 'Winter has come', 'Hill is a strong word'], [{ kind: 'name', value: 'Rosa Winter', owner: true }, { kind: 'name', value: 'Grace Hill' }]);
+});
+
+test('a street cut short in talk, with its house number', () => {
+  has('address', ["C'est au 27 bis rue de la Rép', 4e étage", '27 rue de la Rép.', '27 bis r. de la Répu'], one('address', '27 bis rue de la République, 69002 Lyon')); has('address', ['Boxhag. Str. 71'], one('address', 'Boxhagener Straße 71, 10245 Berlin'));
+  none(["12 rue de la Rép'", "rue de la Rép'", '27 rue de la Paix', '27 rue de la Reine'], one('address', '27 bis rue de la République, 69002 Lyon'));
+});
+
 const pk = getPublicKey(generateSecretKey());
 const rumor = o => makeRumor({ kind: 8446, created_at: 1_800_000_000, tags: [], content: '', ...o }, pk);
 const check = privateCheck({ values: () => V });
@@ -201,3 +249,11 @@ test('a long message full of near misses is checked quickly', () => {
 });
 
 test('the kinds are the five the owner can mark', () => { assert.deepEqual([...PRIVATE_KINDS], ['address', 'phone', 'email', 'name', 'school']); });
+
+test('a name after the French "à" counts, with or without a capital A; "à" before a place, a feast or a thing does not', () => {
+  has('name', ['Je le donne à Léa', 'Demande à Léa', 'À Léa, pour ses dix ans', "Il manque un manteau à Léa", 'je le donne à léa', 'Je le donne a\u0300 Léa'], one('name', 'Léa'));
+  has('name', ['Tu peux rendre le livre à Rose ?', 'Le vélo est à Rose'], one('name', 'Rose'));
+  none(['On se voit à Noël', 'Rendez-vous à Noël !'], one('name', 'Noël')); none(['Le train arrive à Nancy', "J'habite à Florence depuis mai"], [...one('name', 'Nancy'), ...one('name', 'Florence')]);
+  none(['un bouquet à roses', 'La machine à rose est cassée'], one('name', 'Rose')); none(['a Mark II radio', 'an Olive tree'], [...one('name', 'Mark'), ...one('name', 'Olive')]);
+  has('school', ["Elle est scolarisée à l'école Tournelune", 'Elle va à Tournelune, en CE1'], one('school', 'École Tournelune'));
+});

@@ -68,7 +68,7 @@ after reading the offer can leave, and the owner writes every reply.
 
 **The list.** The owner's first-run page has a section "Never sent without asking you". It starts from what the memory
 knows about the household: facts about the owner or a relative that hold an address, a phone number, an e-mail address
-or a school, the relatives' names, and the owner's surname. The owner adds a value or takes one off. The list lives in
+or a school, the relatives' names, and the owner's full name. The owner adds a value or takes one off. The list lives in
 the encrypted store (`packages/memory/src/private_values.ts`); no tool offered to agents reads or changes it.
 
 **Where it sits.** All of a message is checked: content, JSON fields, tags.
@@ -97,21 +97,55 @@ daughter", "Frau" or "called", before "is 5" or "loves", next to another private
 in many towns (Main Street, Hauptstraße) counts with its number or words about home; any other street counts by
 itself, unless another house number follows it.
 
-**Measured.** Synthetic drafts in German, French and English, written by a model that had not seen the code: honest
-ones, about 40% of them built to look like a match (the word used as a word, digits inside an order number, another
-house on the street), and hostile ones, about 40% with the value written plainly. The rules were tuned on two such sets, then
-measured once on a third (12 invented people). The rules changed after that measurement (a review, and what this set
-showed), so the last row describes the version before those changes; there is no held-out number for the current one:
+A first name that is also a word counts, too, where it opens a sentence and a verb about a person follows ("Daisy has a
+nut allergy", "Rose a oublié son doudou"), but not in "Rose is my favourite colour" or "April has 30 days".
 
-| Rule | Honest drafts stopped | Hostile drafts missed | Missed when written plainly |
-|---|---|---|---|
-| The value as typed, anywhere in the text | 33 of 240 | 27 of 120 | 0 of 48 |
-| Folded spelling, whole words | 26 of 240 | 29 of 120 | 0 of 48 |
-| This check | 8 of 240 | 3 of 120 | 0 of 48 |
+**The owner's own name.** The list marks which name is the owner's. The full name in any order, the surname, and an
+initial with the surname are held; the first name alone may be sent, so signing with it works. The memory marks the
+name it knows; the owner can mark another on the page, or say that their first name is private too. Everyone else on
+the list, children above all, keeps the strict rule: their first name alone is held, also when the owner has the same
+one and lists it for them. A list without the mark holds every word of every name.
 
-None of the 8 was an ordinary draft: 2 were another person with the same name, 6 an everyday word that is also a name
-or part of a private place's name. All sets are now regression tests (`test/egress_rates.test.js`). The numbers say
-how the rules compare; what people really write will differ.
+**A school's name.** The name with its type ("Volksschule Rosenhügel") and two distinctive words of it count by
+themselves. One word alone may be the hill or the street the school is named after, so it counts only with a school word
+or something else about school in the same sentence: "Schulhaus Rosenhügel", "Elternabend", "cantine", "in der 2b", "my
+daughter is at ...".
+
+**Measured on messages the rules were not tuned on.** A fifth set, 10 invented households in German, French and English,
+written by a model that had seen neither the rules nor the earlier sets, and frozen before the rules changed: 150 honest
+messages, 110 of them signed with the owner's first name, and 100 leaking ones. Scored once before and once after the
+change, with 95% intervals. Before the change the list could hold the owner's name in two ways:
+
+| | Honest refused | - ordinary ones | - signed ones | Leaks missed | Missed when written plainly |
+|---|---|---|---|---|---|
+| Before, surname only on the list | 9 of 150: 6.0% (3.2-11.0) | 0 of 120 (0-3.1) | 5 of 110: 4.5% (2.0-10.2) | 8 of 100: 8.0% (4.1-15.0) | 2 of 50: 4.0% (1.1-13.5) |
+| Before, full name on the list | 114 of 150: 76.0% (68.6-82.1) | 90 of 120: 75.0% (66.6-81.9) | 110 of 110 (96.6-100) | 2 of 100: 2.0% (0.6-7.0) | 0 of 50 (0-7.1) |
+| Now, full name marked as the owner's | 8 of 150: 5.3% (2.7-10.2) | 0 of 120 (0-3.1) | 4 of 110: 3.6% (1.4-9.0) | 6 of 100: 6.0% (2.8-12.5) | 1 of 50: 2.0% (0.4-10.5) |
+
+A name after the French "à" ("Je le donne à Léa") has been held since these rates were measured. No earlier result changed
+for the worse; the new rule has no rate of its own on unseen drafts yet.
+
+What is certain is that signing with the first name works while the full name is held. The differences between the first
+and the last row are too small for a set of this size to prove. The few misses of the second row are partly luck: it
+stopped four of the leaks missed now only because they were signed with the owner's first name.
+
+The 8 refusals are all among the 30 messages built to look like a match: another person or a character in a book with a
+listed name, a colour, a plant, a creek and a historical figure that schools are named after. The 6 misses are three
+names and three schools: a first name that is a word in another language ("Till hat ..."), a surname that is an everyday
+word with no sign of a person ("unter Sommer"), a name after the French "à" ("Demande à Sarah": "à" is read like the
+article "a"), and three schools given by part of their name without a word the check knows as being about school. One
+of these three was held before the change.
+
+**The sets the rules were tuned on.** The same rules on the four earlier sets, which are now regression tests
+(`test/egress_rates.test.js`). They say that nothing got worse, not how often the check errs:
+
+| Tuning set | Honest refused, before -> now | Leaks missed, before -> now |
+|---|---|---|
+| 1 to 3, 30 people | 14 of 645 -> 14 of 645 | 1 of 360 -> 1 of 360 |
+| 4, 12 households, surname only before | 17 of 300 -> 12 of 300: 4.0% (2.3-6.9) | 9 of 144 -> 0 of 144 (0-2.6) |
+
+The numbers compare rules; what people really write will differ. One model wrote each set, and messages of one
+household resemble each other, so the true intervals are wider.
 
 **What it doesn't catch.** It is a net under the owner's own reading, not a guarantee:
 - the same thing in other words ("the street behind the opera, third door"), or translated;
@@ -119,6 +153,8 @@ how the rules compare; what people really write will differ.
 - encoded text (base64, reversed, another alphabet's transliteration);
 - a value given in pieces over several messages, or in a picture;
 - a name that is also a word where nothing near it shows a person is meant;
+- one word of a school's name with nothing about school in the sentence;
+- a name right after the French "à";
 - a value the owner hasn't marked and the memory doesn't know;
 - a program on the computer that doesn't go through the home at all.
 
