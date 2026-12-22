@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: 2026 Serge Versillé
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
+
+// The owner's screen: "Messages your agent wants to send". Served on this computer only. The owner sees what would be
+// sent, word for word, and to whom; says yes or no; takes back what has not left; and sees what could not be sent.
+//
+// NEVER FOR AN AGENT. A yes on this page is the one thing an agent can't give itself. So the page's link, the tokens in
+// it and the held messages must not be reachable by any tool a model can call, and must not be logged: the program
+// around the member opens the link in the owner's browser and gives it to nobody else. owner_page.test.mjs checks that
+// the tools offered to agents don't reach this file.
+//
+// Hardening as the memory's profile page: loopback only, Host header checked, a 128-bit secret in every path, no
+// scripts, no outside resources. Stricter where a yes is at stake:
+//   - A post must carry this page's own Origin, so a post without one, or with "null", is refused.
+//   - The form carries one token and nothing else. What it stands for is in the home, and it is answered once.
+//   - Every answer ends on a page of its own without any Send button. Otherwise the second click of a double click could
+//     land on the next message, which has just moved to the same place.
+//   - The token sits in the button, not in a hidden field: some browsers put old field values back on a reload, and the
+//     form of one message would then carry the token of another.
+//   - All text is foreign, whoever wrote it. It is escaped, and what can't be seen (direction marks, zero-width
+//     characters, long gaps) is written out, because the owner approves what is sent, not what it looks like.
+
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
+
+import { KIND } from '../../../src/kinds.ts';
+import { entryText, readAsk, readEntry, type EntryType } from '../../../src/entries.ts';
+import { kindNames, type PrivateValue } from '../../../src/private_values.ts';
+import type { Rumor } from '../../../src/seal.ts';
+import type { Member, Outgoing } from './member.ts';
+
+/** What the page needs: a member, and the owner's own names for people, where there are any. */
+export interface OwnerView {
+  member: Pick<Member, 'outgoing' | 'held' | 'approve' | 'allowPrivate' | 'sendApproved'>;
+  nameOf?: (pubkey: string) => string | null | undefined;
+}
+
+// ---- text ------------------------------------------------------------------------------------
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+const NAMES: Readonly<Record<number, string>> = {
+  0x09: 'tab', 0x0d: 'carriage return', 0xa0: 'no-break space', 0xad: 'soft hyphen', 0x200b: 'zero-width space', 0x200c: 'zero-width non-joiner', 0x200d: 'zero-width joiner',
+  0x200e: 'left-to-right mark', 0x200f: 'right-to-left mark', 0x061c: 'Arabic letter mark', 0x2028: 'line separator', 0x2029: 'paragraph separator', 0x202a: 'left-to-right embedding',
+  0x202b: 'right-to-left embedding', 0x202c: 'end of direction change', 0x202d: 'left-to-right override', 0x202e: 'right-to-left override', 0x202f: 'narrow no-break space', 0x2060: 'word joiner',
+  0x2066: 'left-to-right isolate', 0x2067: 'right-to-left isolate', 0x2068: 'direction isolate', 0x2069: 'end of isolate', 0xfeff: 'byte order mark',
+};
+/** Shows as nothing, as a gap, or differently on every computer. U+2800 is a braille pattern without dots. */
+const UNSEEN = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u2800]$/u;
+/** A whole standard emoji: the joiners inside it are part of the picture and need no mark. Built here because the `v` flag is newer than the compile target. */
+const EMOJI = new RegExp('\\p{RGI_Emoji}', 'vy');
+/** More accents than this on one letter are drawn over the lines around it. */
+const MAX_ACCENTS = 4;
+
+const mark = (words: string) => `<span class="mark">${words}</span>`;
+
+/** Foreign text as HTML: escaped, with every character that can't be seen written out in a frame. */
+export function visible(text: string): string {
+  let out = '', accents = 0;
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i) as number, c = String.fromCodePoint(cp);
+    if (c === ' ' || c === '\n') { // a long gap could push the rest out of sight
+      let n = 1;
+      while (text[i + n] === c) n++;
+      out += c === ' ' ? (n > 8 ? ` ${mark(`${n} spaces`)} ` : c.repeat(n)) : n > 3 ? `\n${mark(`${n - 1} empty lines`)}\n` : c.repeat(n);
+      i += n; accents = 0;
+      continue;
+    }
+    if (cp >= 0xa9 || /[\d#*]/.test(c)) {
+      EMOJI.lastIndex = i;
+      const e = EMOJI.exec(text)?.[0];
+      if (e) { out += esc(e); i += e.length; accents = 0; continue; }
+    }
+    accents = /\p{M}/u.test(c) ? accents + 1 : 0;
+    const code = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+    out += UNSEEN.test(c) ? mark(`${NAMES[cp] ?? (/\p{Zs}/u.test(c) ? 'special space' : 'invisible character')} ${code}`) : accents > MAX_ACCENTS ? mark(`accent ${code}`) : esc(c);
+    i += c.length;
+  }
+  return out;
+}
+
+const DATE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** A message can be dated anything, also beyond what a calendar holds. */
+const when = (s: number) => Math.abs(s) < 1e11 ? DATE.format(s * 1000) : `second ${s}`;
+const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+
+// ---- one message -------------------------------------------------------------------------------
+
+type Copy = Outgoing['copies'][number];
+/** Names in a sentence, already safe as HTML. */
+type Names = (copies: readonly Copy[]) => string;
+
+const KNOWN: Record<Copy['known'], string> = { contact: 'your contact', vouched: 'not your contact, but vouched for by you or by people you trust', stranger: 'not someone you or your contacts know' };
+const ASKING: Record<EntryType, string> = { help: 'help', intro: 'an introduction', lend: 'something to borrow', recommend: 'a recommendation', offer: 'an offer' };
+const GIVING: Record<EntryType, string> = { help: 'help', intro: 'an introduction', lend: 'something to lend', recommend: 'a recommendation', offer: 'an offer' };
+
+const kindOf = (kind: number) => kind === KIND.REQUEST ? 'A question from you' : kind === KIND.OFFER ? 'An answer from your list of things to share' : kind === 14 ? 'A text message' : `A message of type ${kind}`;
+
+/** The message in everyday words, only where that leaves nothing out. The exact text is always shown as well. */
+function inWords(r: Rumor): string {
+  const row = (name: string, value: string) => `<dt>${name}</dt><dd>${value}</dd>`;
+  const list = (tags: string[]) => tags.length ? row('Details', visible(tags.join(', '))) : '';
+  const ask = r.kind === KIND.REQUEST ? readAsk(r.content) : null;
+  if (ask && JSON.stringify({ v: ask.v, type: ask.type, topic: ask.topic, tags: ask.tags, at: ask.at }) === r.content) return `<dl>${row('Looking for', ASKING[ask.type])}${row('Topic', visible(ask.topic))}${list(ask.tags)}</dl>`;
+  const e = r.kind === KIND.OFFER ? readEntry(r.content, 0) : null;
+  if (e && entryText(e) === r.content) return `<dl>${row('Offering', GIVING[e.type])}${row('Topic', visible(e.topic))}${list(e.tags)}${row('Text', visible(e.text))}${row('Good until', when(e.expires))}</dl>`;
+  return '';
+}
+
+function message(r: Rumor, fp: string): string {
+  const lines = r.content.split('\n').length, words = inWords(r);
+  const tags = r.tags.length ? `<p class="cap">Sent along with it</p><div class="text" translate="no" dir="auto">${r.tags.map(t => t.map(visible).join(' <b>|</b> ')).join('\n')}</div>` : '';
+  return `${words}<p class="cap">${words ? 'Exactly as it is sent, in the form agents use' : 'Exactly as it is sent, word for word'} (${count(r.content.length, 'character')}${lines > 1 ? `, ${count(lines, 'line')}` : ''})</p>
+<div class="text" translate="no" dir="auto">${r.content === '' ? mark('no text') : visible(r.content)}</div>${tags}
+<p class="small">${kindOf(r.kind)}, dated ${when(r.created_at)}.</p>
+<details><summary>Technical details</summary><p class="small">Type ${r.kind}. Sent under your key <span class="keytext">${esc(r.pubkey)}</span>. ${fp ? `Fingerprint of this message and its recipients: <span class="keytext">${fp}</span>.` : ''}</p></details>`;
+}
+
+const button = (base: string, action: string, token: string, words: string, about: string, main = false) =>
+  `<form method="post" action="${base}/${action}" autocomplete="off"><button name="token" value="${esc(token)}" aria-describedby="${about}"${main ? ' class="main"' : ''}>${words}</button></form>`;
+
+const live = (c: Copy) => c.at === 'waiting' || c.at === 'here' || c.at === 'maybe';
+const hours = (o: Outgoing) => `<p class="small">Waits for your answer until ${when(o.expires)}. Without an answer it isn't sent.</p>`;
+
+const WHERE: Record<Copy['at'], string> = {
+  waiting: 'Not sent yet. It is still on this computer.',
+  here: 'Not sent yet. It is still on this computer, which keeps trying to reach a relay.',
+  maybe: 'A relay was given it but has not confirmed. The relay may already have it.',
+  relay: 'A relay has it. Their agent has not confirmed yet.',
+  received: 'Arrived: their agent has confirmed it.',
+};
+
+function render(v: OwnerView, base: string): string {
+  const name = namer(v), all = v.member.outgoing(), matched = new Map(v.member.held().map(c => [c.token, c.matched]));
+  const person = (c: Copy, note = '') => `<li><strong>${name([c])}</strong> <span class="tag ${c.known}">${KNOWN[c.known]}</span><br><span class="keytext">${esc(c.to)}</span>${note ? `<br>${note}` : ''}</li>`;
+  const people = (o: Outgoing) => `<p class="cap">To ${count(o.copies.length, 'person', 'people')}</p><ul class="people">${o.copies.map(c => person(c)).join('')}</ul>`;
+  const text = (o: Outgoing) => o.rumor ? message(o.rumor, o.fp) : `<p class="small">${kindOf(o.kind)}, sent by itself because you allow such answers. Its text is not kept after it has left.</p>`;
+  let n = 0;
+  const card = (o: Outgoing, title: string, body: string, acts = '', tone = '') => {
+    const id = `m${++n}`;
+    return `<li class="card${tone}"><h3 id="${id}">${title}</h3>${body}${acts ? `<div class="acts">${acts.replaceAll('$ID', id)}</div>` : ''}</li>`;
+  };
+  const act = (action: string, o: Outgoing, words: string, main = false) => button(base, action, o.token as string, words, '$ID', main);
+
+  // The same message can have several approvals. The newest one that covers a recipient speaks for them; an older one
+  // would tell the same thing twice, or tell what is no longer so.
+  const seen = new Set<string>(), left: Outgoing[] = [];
+  for (const o of all) {
+    const copies = o.copies.filter(c => !seen.has(`${o.id}:${c.to}`));
+    for (const c of copies) seen.add(`${o.id}:${c.to}`);
+    if (o.state !== 'open' && o.state !== 'held' && o.state !== 'no' && copies.length) left.push({ ...o, copies });
+  }
+  const only = (list: Outgoing[], f: (c: Copy, o: Outgoing) => boolean) => list.map(o => ({ ...o, copies: o.copies.filter(c => f(c, o)) })).filter(o => o.copies.length);
+
+  // Oldest first: a message that arrives while the page is open doesn't push the others down on the next visit.
+  const open = all.filter(o => o.state === 'open').reverse().map(o => card(o, `To ${name(o.copies)}`, people(o) + text(o) + hours(o), act('send', o, 'Send', true) + act('dont', o, "Don't send")));
+  const held = all.filter(o => o.state === 'held').reverse().map(o => {
+    const found = matched.get(o.token as string) ?? [], maybe = o.copies.filter(c => c.at === 'maybe');
+    const other = o.kinds.filter(k => !found.some(f => f.kind === k));
+    const value = (f: PrivateValue) => `<li>${esc(capital(kindNames([f.kind])))}: <strong translate="no">${visible(f.value)}</strong></li>`;
+    return card(o, `To ${name(o.copies)}`, `<div class="found"><p>Stopped because it contains private information: <strong>${esc(kindNames(o.kinds))}</strong>.</p>${found.length ? `<p class="cap">On your private list, and found in this message, perhaps written differently</p><ul>${found.map(value).join('')}</ul>` : ''}
+${other.length ? `<p>Look in the text for: ${esc(kindNames(other))}.</p>` : ''}</div>${maybe.length ? `<p><strong>This message was already on its way when it was stopped. A relay may already have the copy for ${name(maybe)}.</strong></p>` : ''}${people(o)}${text(o)}
+<p>"Allow this once" sends exactly this message, once, to ${o.copies.length === 1 ? 'this person' : `these ${o.copies.length} people`}. It allows nothing else: the next message with the same information is stopped again.</p>${hours(o)}`,
+    act('allow', o, 'Allow this once', true) + act('dont', o, "Don't send"), ' stop');
+  });
+
+  const unsent = only(left, (c, o) => o.state === 'yes' && c.at === 'waiting').map(o => card(o, `To ${name(o.copies)}`,
+    `<p>You said yes, but it has not gone out, for instance because your home was stopped in between. Nothing has left for ${o.copies.length === 1 ? 'this person' : 'these people'}. It can be sent until ${when(o.expires)}.</p>
+<ul class="people">${o.copies.map(c => person(c, c.failed === undefined ? '' : why(c))).join('')}</ul>${text(o)}`, act('resume', o, 'Send now', true) + act('dont', o, "Don't send"), ' stop'));
+  const failed = only(left, (c, o) => c.failed !== undefined && !(o.state === 'yes' && c.at === 'waiting')).map(o => card(o, `To ${name(o.copies)}`, `<ul class="people">${o.copies.map(c => person(c, why(c))).join('')}</ul>${fold(text(o))}`));
+  const lapsed = only(left, (c, o) => o.state === 'expired' && c.failed === undefined && live(c) && !c.trying).map(o => card(o, `To ${name(o.copies)}`,
+    `<ul class="people">${o.copies.map(c => person(c, c.at === 'maybe' ? 'Not sent again. A relay may already have an earlier copy.' : 'Not sent.')).join('')}</ul>${fold(text(o))}`));
+
+  const out = only(left, (c, o) => c.failed === undefined && !(o.state === 'yes' && c.at === 'waiting') && !(o.state === 'expired' && live(c) && !c.trying));
+  const way = out.filter(o => o.copies.some(c => c.at !== 'received')), there = out.filter(o => o.copies.every(c => c.at === 'received'));
+  const track = (o: Outgoing) => {
+    const can = o.token !== null && o.copies.some(c => live(c) && c.trying), gone = o.copies.some(c => !live(c)), maybe = o.copies.some(c => c.at === 'maybe');
+    const words = !can ? (o.copies.some(c => c.at === 'relay') ? '<p class="small">This can no longer be taken back: a relay has it and passes it on when their agent asks for it.</p>' : '')
+      : `<p class="small">${maybe ? 'Taking it back stops every further try. If a relay already has it, it can still arrive.' : gone ? 'Taking it back stops the copies that are still here.' : 'Nothing has left yet, so taking it back stops it completely.'}${gone ? ' Copies that a relay has, or that have arrived, stay out.' : ''}</p>`;
+    return card(o, `To ${name(o.copies)}`, `<ul class="people">${o.copies.map(c => person(c, WHERE[c.at])).join('')}</ul>${fold(text(o))}${words}`, can ? act('takeback', o, 'Take back') : '');
+  };
+
+  const section = (id: string, title: string, note: string, cards: string[], max = Infinity) => cards.length ? `<section aria-labelledby="${id}"><h2 id="${id}">${title} <span class="n">${cards.length}</span></h2>${note ? `<p class="note">${note}</p>` : ''}<ul class="cards">${cards.slice(0, max).join('\n')}</ul>${cards.length > max ? `<p class="note">${count(cards.length - max, 'older one')} not shown.</p>` : ''}</section>` : '';
+  const waiting = open.length + held.length;
+  return page('Messages your agent wants to send', `<h1>Messages your agent wants to send</h1>
+<p class="note">${waiting ? `<strong>${count(waiting, 'message')} ${waiting === 1 ? 'waits' : 'wait'} for your answer.</strong>` : '<strong>Nothing waits for your answer.</strong>'} Your agent writes them; only you can let them go. This page is on your computer only. <a href="${base}">Look again</a></p>
+${section('open', 'Waiting for your yes', 'Read each one as if it were a letter with your name on it. The text in the frame is what the other side gets. A small frame inside it marks a character that would otherwise be invisible.', open)}
+${section('held', 'Stopped: private information inside', 'These contain something you marked as private, or something that looks like a password or a bank, card or ID number.', held)}
+${section('unsent', 'Approved, but not sent', '', unsent)}
+${section('failed', 'Could not be delivered', 'These are not tried again.', failed, 50)}
+${section('way', 'Sent or on the way', 'A relay is a server that keeps sealed messages until the other agent picks them up. It sees whom a message is for, but can\'t read it.', way.map(track))}
+${section('there', 'Arrived', '', there.slice(0, 50).map(track))}
+${section('lapsed', 'Ran out of time', 'You didn\'t answer in time, or they could not be sent in time.', lapsed, 50)}`);
+}
+
+const fold = (text: string) => `<details><summary>Show the message</summary>${text}</details>`;
+const capital = (s: string) => s.replace(/^a /, '').replace(/^./, c => c.toUpperCase());
+
+function why(c: Copy): string {
+  if (/sealed/.test(c.failed ?? '')) return "It could not be locked for this person, because their key isn't valid. Nothing was sent. Check the key with them.";
+  const tried = "Their agent didn't confirm it in time.";
+  return c.at === 'here' ? 'No relay could be reached in time, or none is known for them. Nothing was sent.' : c.at === 'maybe' ? `${tried} A relay may have it, so it may still arrive.` : `${tried} A relay has it, so it may still arrive.`;
+}
+
+/** The owner's own name for a person, where there is one. A name can come from the person themselves, so it is foreign text too. */
+function namer(v: OwnerView): Names {
+  const one = (c: Copy) => {
+    let n: string | null | undefined;
+    try { n = v.nameOf?.(c.to); } catch { /* no name, then */ }
+    n = typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '';
+    return n ? `<bdi>${visible([...n].slice(0, 80).join(''))}</bdi>` : `someone without a name here (key ${esc(c.to.slice(0, 8))}…)`;
+  };
+  return copies => {
+    const names = copies.slice(0, 3).map(one), more = copies.length - names.length;
+    if (more) names.push(count(more, 'other'));
+    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  };
+}
+
+// ---- the page ----------------------------------------------------------------------------------
+
+const STYLE = `:root{--bg:#f7f8f6;--fg:#1b1f1d;--muted:#5a625e;--line:#d5dbd6;--card:#fff;--accent:#1f6f5c;--on:#fff;--stop:#9a5b00;--stopbg:#fdf4e3;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#141716;--fg:#e8ece9;--muted:#a3aca7;--line:#363d39;--card:#1b1f1d;--accent:#5ec2a6;--on:#10201b;--stop:#e3a94f;--stopbg:#2a2418}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:24px;line-height:1.3;margin:0 0 6px}h2{font-size:18px;margin:32px 0 4px}h3{font-size:16px;margin:0 0 8px;overflow-wrap:anywhere}
+a{color:var(--accent)}ul{padding:0;margin:0;list-style:none}.note{color:var(--muted);margin:0 0 14px}.note strong{color:var(--fg)}.n{color:var(--muted);font-weight:400}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 14px;overflow:clip}.card.stop{border-left:4px solid var(--stop)}.card p{margin:0 0 10px}
+.found{background:var(--stopbg);border-radius:8px;padding:10px 12px;margin:0 0 12px;overflow-wrap:anywhere}.found p:last-child{margin:0}
+.people{margin:0 0 12px}.people li{margin:0 0 8px;overflow-wrap:anywhere}.keytext{font:12px/1.5 ui-monospace,monospace;color:var(--muted);word-break:break-all}.tag{font-size:13px;color:var(--muted)}.tag.stranger{color:var(--stop);font-weight:600}
+.card p.cap{font-size:13px;color:var(--muted);margin:0 0 4px}.small{font-size:14px;color:var(--muted)}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate;overflow:clip;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:12px;margin:0 0 10px}
+.mark{display:inline-block;font:12px/1.4 ui-monospace,monospace;color:var(--stop);background:var(--stopbg);border:1px solid var(--stop);border-radius:4px;padding:0 4px;margin:0 2px;unicode-bidi:isolate;direction:ltr;user-select:none}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0 0 10px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+details{margin:0 0 10px}summary{color:var(--muted);font-size:14px;cursor:pointer;padding:4px 0}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}button,.back{display:inline-block;font:inherit;min-height:44px;padding:8px 20px;border-radius:8px;border:1px solid var(--muted);background:var(--card);color:var(--fg);cursor:pointer;text-decoration:none}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:480px){main{padding-top:20px}.acts form{flex:1}.acts button{width:100%;padding:8px 10px}dl{grid-template-columns:1fr}dd{margin:0 0 6px}}`;
+
+const page = (title: string, body: string) => `<!doctype html><html lang="en" translate="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin"><meta name="google" content="notranslate"><meta name="format-detection" content="telephone=no, date=no, address=no, email=no"><title>${title}</title><style>${STYLE}</style></head><body><main>
+${body}
+</main></body></html>`;
+
+const HEAD = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` };
+
+// ---- answers -----------------------------------------------------------------------------------
+
+/** What an answer did, as HTML: a title and paragraphs. */
+interface Told { title: string; lines: string[];
+  /** Nothing was changed by it, so it isn't what is told when the same form comes again. */
+  idle?: true }
+const ACTIONS = ['send', 'allow', 'dont', 'resume', 'takeback'] as const;
+type Action = (typeof ACTIONS)[number];
+
+const GONE: Told = { idle: true, title: 'Nothing was done', lines: ['This message is no longer waiting here, or it has changed since the page was opened. Look at the list again.'] };
+
+async function answer(v: OwnerView, action: Action, token: string, earlier: Told | undefined): Promise<Told> {
+  const find = () => v.member.outgoing().find(o => o.token === token);
+  const o = find(), name = namer(v);
+  const again = earlier && { idle: true as const, title: 'You had already answered this one', lines: ['Nothing was done a second time. This is what happened:', ...earlier.lines] };
+  if (!o) return again ?? GONE;
+  const who = name(o.copies);
+  const fits = action === 'send' ? o.state === 'open' : action === 'allow' ? o.state === 'held' : action === 'resume' ? o.state === 'yes'
+    : o.state === 'open' || o.state === 'held' ? action === 'dont' : o.state === 'yes' || ((o.state === 'used' || o.state === 'expired') && o.copies.some(c => live(c) && c.trying));
+  if (!fits) {
+    return again ?? { idle: true, title: 'Nothing was done', lines: [{ open: `The message to ${who} still waits for your answer.`, held: `The message to ${who} still waits for your answer.`, yes: `You had already said yes to the message to ${who}.`, used: `The message to ${who} had already been sent. It can't be stopped any more.`,
+      no: `You had already said no to the message to ${who}. It isn't sent.`, expired: `The message to ${who} ran out of time. It isn't sent.` }[o.state as Exclude<Outgoing['state'], 'rule'>], 'Look at the list again.'] };
+  }
+
+  if (action === 'send' || action === 'allow' || action === 'resume') {
+    const wait = 'Your yes still stands: the message is under "Approved, but not sent", where you can send it or stop it.';
+    try {
+      if (action === 'send') v.member.approve(token, true);
+      else if (action === 'allow') v.member.allowPrivate(token, true);
+      if (find()?.state === 'yes') {
+        // Everything that can go wrong on this computer goes wrong before the first wait; reaching relays can take long and goes on by itself.
+        let failed: unknown;
+        void v.member.sendApproved(token).catch(e => { failed = e ?? new Error('not sent'); });
+        await new Promise(r => setImmediate(r));
+        if (failed) throw failed;
+      }
+    } catch {
+      return { title: 'Not sent', lines: [`Your answer could not be saved on this computer, so nothing was sent to ${who}. The disk may be full.`, ...(find()?.state === 'yes' ? [wait] : [])] };
+    }
+    const now = find();
+    if (now?.state === 'held') return { title: 'Not sent', lines: ['Your list of private information could not be read just now, so the message could not be checked. Nothing was sent. Try again in a moment.'] };
+    if (!now) return { title: 'Not sent yet', lines: [`The message to ${who} contains something else that is on your private list by now. It waits for you again, under "Stopped: private information inside".`] };
+    if (now.state !== 'used') return { title: 'Not sent', lines: [now.state === 'yes' ? `Nothing was sent to ${name(now.copies.filter(c => c.at === 'waiting'))}. ${wait}` : `The message to ${who} was not sent.`] };
+    return { title: 'On its way', lines: [`Your message goes out to ${who} now. This home keeps trying until their agent confirms it or the time runs out.`, 'Until a relay has it, you can take it back under "Sent or on the way".'] };
+  }
+
+  // A no. Where each copy was is read before, and nothing else runs in between.
+  const asked = o.state === 'open' || o.state === 'held';
+  let state: string, saved = true;
+  try { state = o.state === 'held' ? v.member.allowPrivate(token, false) : v.member.approve(token, false); } catch { saved = false; state = find()?.state ?? 'unknown'; }
+  const at = (...where: Copy['at'][]) => o.copies.filter(c => where.includes(c.at));
+  const lines: string[] = [], stopped = at('here', 'waiting'), maybe = at('maybe'), out = at('relay', 'received');
+  if (state !== 'no') return { idle: true, title: 'Nothing was done', lines: [`The message to ${who} can't be stopped any more.`] };
+  if (stopped.length) lines.push(`${asked ? 'Not sent' : 'Stopped'}: the message to ${name(stopped)} never left this computer, and it won't.`);
+  if (maybe.length) lines.push(`Not sent again, but it may still arrive: a relay was given the copy for ${name(maybe)} and didn't confirm it.`);
+  if (out.length) lines.push(`Too late for ${name(out)}: a relay already has that copy, or it has arrived.`);
+  if (!saved) lines.push('Your no counts, but it could not be saved on this computer. The disk may be full. Make room before you switch this computer off, or the message may go out later.');
+  return { title: asked && !maybe.length && !out.length ? 'Not sent' : maybe.length || out.length ? 'Taken back as far as possible' : 'Taken back', lines };
+}
+
+/** The one token of a form, or null for anything else: another field, two tokens, another type of body, too much of it. */
+async function tokenOf(req: IncomingMessage): Promise<string | null> {
+  let b = '';
+  for await (const d of req) if (b.length <= 200) b += d;
+  if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] ?? '')) return null;
+  return /^token=([0-9a-f]{16})$/.exec(b)?.[1] ?? null;
+}
+
+/** Start the page on a free loopback port. The link holds the secret: open it in the owner's browser and show it to nobody else, no log and no agent either. */
+export async function startOwnerPage(v: OwnerView): Promise<{ url: string; close(): void; lastSeen(): number }> {
+  const base = `/o/${randomBytes(16).toString('hex')}`;
+  const results = new Map<string, Told>(), answers = new Map<string, Told>(); // in memory only
+  let host = '', seen = Date.now(), turn: Promise<unknown> = Promise.resolve();
+  const keep = (m: Map<string, Told>, k: string, t: Told) => { m.delete(k); m.set(k, t); if (m.size > 200) m.delete(m.keys().next().value as string); };
+  const told = (t: Told) => page(t.title, `<h1>${t.title}</h1><div role="status">${t.lines.map(l => `<p>${l}</p>`).join('')}</div><p><a class="back" href="${base}">Back to your messages</a></p>`);
+  const OLD: Told = { idle: true, title: 'This page is out of date', lines: ['Your home was stopped or started again since this page was opened. Nothing was done here. Close this page and open it again from your home.'] };
+
+  const server: Server = createServer((req, res) => {
+    const path = req.url ?? '', site = req.headers['sec-fetch-site'];
+    const html = (status: number, body: string) => { res.writeHead(status, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }).end(body); };
+    const no = (status: number, words: string) => { res.writeHead(status, { ...HEAD, 'content-type': 'text/plain; charset=utf-8', ...(status === 404 ? {} : { connection: 'close' }) }).end(words); };
+    // This page's own forms send its own Origin (the referrer policy is same-origin, not none, for that reason).
+    const ok = req.headers.host === host && (path === base || path.startsWith(base + '/'))
+      && (req.method === 'GET' || (req.method === 'POST' && req.headers.origin === `http://${host}` && (site === undefined || site === 'same-origin')));
+    if (!ok) { no(404, 'Not found.'); return; }
+    seen = Date.now();
+    const rest = path.slice(base.length + 1);
+    if (req.method === 'GET') {
+      const result = /^r\/[0-9a-f]{16}$/.test(rest) ? results.get(rest.slice(2)) : undefined;
+      if (rest !== '' && !result) { no(404, 'Not found.'); return; }
+      try { html(200, result ? told(result) : render(v, base)); } catch { html(503, told(OLD)); }
+      return;
+    }
+    const action = ACTIONS.find(a => a === rest);
+    if (!action) { no(404, 'Not found.'); return; }
+    void (async () => {
+      const token = await tokenOf(req);
+      if (token === null) { no(400, 'This form was not understood. Nothing was done.'); return; }
+      // One answer after the other, so that the second click of a double click is told what the first one did.
+      const mine = turn.then(async () => {
+        const t = await answer(v, action, token, answers.get(token)).catch(() => OLD);
+        if (!t.idle) keep(answers, token, t);
+        return t;
+      });
+      turn = mine;
+      const t = await mine;
+      const id = randomBytes(8).toString('hex'); // the result's own number: a token never stands in an address
+      keep(results, id, t);
+      res.writeHead(303, { ...HEAD, location: `${base}/r/${id}` }).end();
+    })().catch(() => { if (!res.headersSent) no(400, 'Nothing was done.'); });
+  });
+  await new Promise<void>((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', () => done()); });
+  host = `127.0.0.1:${(server.address() as { port: number }).port}`;
+  return { url: `http://${host}${base}`, close: () => { server.close(); server.closeAllConnections(); }, lastSeen: () => seen };
+}

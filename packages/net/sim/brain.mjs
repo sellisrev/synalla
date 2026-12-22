@@ -148,7 +148,7 @@ ${memory().slice(-12000)}`;
       if (!p || p.refused) { note({ ev: 'ask_not_prepared', topic: n.topic }); continue; }
       let ok;
       try { ok = await ownerApprovesAsk(n, p.summary); } catch (err) { note({ ev: 'owner_failed', err: String(err) }); m.approve(p.token, false); continue; }
-      note({ ev: 'owner_on_ask', topic: n.topic, send: ok.send, why: ok.why, token: p.token });
+      note({ ev: 'owner_on_ask', topic: n.topic, send: ok.send, why: ok.why, id: p.id });
       m.approve(p.token, ok.send === true);
       if (!ok.send) continue;
       const askId = await m.sendApproved(p.token);
