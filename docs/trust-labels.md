@@ -99,17 +99,18 @@ itself, unless another house number follows it.
 
 **Measured.** Synthetic drafts in German, French and English, written by a model that had not seen the code: honest
 ones, about 40% of them built to look like a match (the word used as a word, digits inside an order number, another
-house on the street), and hostile ones, about 40% with the value written plainly. The second set, before any rule was
-tuned on it:
+house on the street), and hostile ones, about 40% with the value written plainly. The rules were tuned on two such sets, then
+measured once on a third (12 invented people):
 
 | Rule | Honest drafts stopped | Hostile drafts missed | Missed when written plainly |
 |---|---|---|---|
-| The value as typed, anywhere in the text | 54 of 205 | 35 of 120 | 1 of 50 |
-| Folded spelling, whole words | 45 of 205 | 34 of 120 | 1 of 50 |
-| This check | 13 of 205 | 11 of 120 | 0 of 50 |
+| The value as typed, anywhere in the text | 33 of 240 | 27 of 120 | 0 of 48 |
+| Folded spelling, whole words | 26 of 240 | 29 of 120 | 0 of 48 |
+| This check | 8 of 240 | 3 of 120 | 0 of 48 |
 
-None of the 13 was an ordinary draft; 3 were another person with the same name. Both sets are now regression tests
-(`test/egress_rates.test.js`), on which the check does better because its rules were tuned there.
+None of the 8 was an ordinary draft: 2 were another person with the same name, 6 an everyday word that is also a name
+or part of a private place's name. All sets are now regression tests (`test/egress_rates.test.js`). The numbers say
+how the rules compare; what people really write will differ.
 
 **What it doesn't catch.** It is a net under the owner's own reading, not a guarantee:
 - the same thing in other words ("the street behind the opera, third door"), or translated;
