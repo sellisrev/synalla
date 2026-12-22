@@ -34,6 +34,17 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | No forward secrecy | NIP-44 can't protect past mail if a key leaks. Long conversations belong in MLS |
 | Relays see the recipient | A gift wrap hides the sender and content, not the recipient key, size or rough time |
 
+## Sending (`src/approval.ts`, `packages/net/src/member.ts`)
+| Limit | What it means |
+|---|---|
+| A message can leave after its deadline | The deadline of a yes, and the two minutes allowed for answers and acks, count when the gate lets a message through. Looking up the recipient's relays and trying again come later, until the message's window ends |
+| A retry can cross the ack | A message can be published again while its ack is on the way. It is the same sealed message, and the recipient's home drops it |
+| An entry can leave just after it expired | Expiry is checked when an ask arrives and when the home writes the answer. A program that sends the answer itself later is not stopped; the recipient's home drops an expired entry |
+| A yes can be taken back only until a relay has the message | After a no, the home says who is not served, who was, and who may have been because a relay didn't confirm |
+| A power cut can bring back an older state | Then a message may be sealed and sent a second time. The recipient's home drops it, because the message inside has the same id. The other choice would be to lose messages unseen |
+| One folder, one home | Opening a member's folder a second time stops the older one. Copies of the folder on other computers are not noticed |
+| Up to four acks per message | The home sends the first and at most three more. Other code in the same process can use them up |
+
 ## Private values (`src/private_values.ts`)
 | Limit | What it means |
 |---|---|

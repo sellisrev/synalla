@@ -34,7 +34,7 @@ gate asks the owner's standing rules (today: acks to messages accepted from that
 ask that are byte for byte a stored entry). Anything else needs a one-off approval. The home keeps its own copy of
 the message and asks the owner with a token and a summary it wrote itself; the approval's fingerprint is
 `sha256(JSON [recomputed event id, sorted recipient pubkeys])`. The owner's answer is only `true` or `false` for a
-token, once, before the deadline (no answer = no). Sending takes the home's stored copy, each approved recipient
+token, once, before the deadline (no answer = no). A later no takes a yes back for every copy no relay has yet. Sending takes the home's stored copy, each approved recipient
 once; a message that differs in any field, or one more recipient, is a different fingerprint and is refused.
 
 **No rule covers a value the owner marked private.** The gate compares the whole message (content, JSON fields, tags)
