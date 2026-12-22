@@ -9,6 +9,8 @@ import type { NostrEvent } from '../../../src/event.ts';
 
 export type Filter = Record<string, unknown>;
 export interface PublishResult { relay: string; ok: boolean; message: string }
+/** The verdict when `mayLeave` said no: the relay is not at fault. */
+export const NOT_LEFT = 'stopped before it left';
 export type PoolLog = (line: Record<string, unknown>) => void;
 
 interface Sub { id: string; relays: Set<string>; filters: () => Filter[]; onEvent: (e: NostrEvent, relay: string) => void; onEose?: (relay: string) => void }
@@ -137,9 +139,10 @@ class RelayConn {
     });
   }
 
-  publish(e: NostrEvent, timeoutMs: number): Promise<{ ok: boolean; message: string }> {
+  publish(e: NostrEvent, timeoutMs: number, mayLeave: () => boolean): Promise<{ ok: boolean; message: string }> {
     return new Promise(async res => {
       if (!(await this.whenOpen(timeoutMs))) return res({ ok: false, message: 'not connected' });
+      if (!mayLeave()) return res({ ok: false, message: NOT_LEFT });
       const cb = (r: { ok: boolean; message: string }) => { clearTimeout(t); res(r); };
       const drop = () => { const l = this.pending.get(e.id)?.filter(x => x !== cb) ?? []; if (l.length) this.pending.set(e.id, l); else this.pending.delete(e.id); };
       const t = setTimeout(() => { drop(); res({ ok: false, message: 'timed out' }); }, timeoutMs);
@@ -172,9 +175,9 @@ export class RelayPool {
     return c;
   }
 
-  /** Publish to each relay; resolves with every relay's verdict. */
-  async publish(e: NostrEvent, relays: string[], timeoutMs = 8000): Promise<PublishResult[]> {
-    return Promise.all(relays.map(async relay => ({ relay, ...(await this.conn(relay).publish(e, timeoutMs)) })));
+  /** Publish to each relay; resolves with every relay's verdict. `mayLeave` (must not throw) is asked once per relay, right before the event is handed over. */
+  async publish(e: NostrEvent, relays: string[], mayLeave: () => boolean = () => true, timeoutMs = 8000): Promise<PublishResult[]> {
+    return Promise.all(relays.map(async relay => ({ relay, ...(await this.conn(relay).publish(e, timeoutMs, mayLeave)) })));
   }
 
   /** Keep a subscription open on `relays`; `filters` is re-evaluated on every (re)connect (for `since`). */

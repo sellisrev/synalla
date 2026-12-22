@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Serge Versillé
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
+//
+// The way out, from the owner's yes to the relay: failures, restarts and a changed mind at every step. No relays: the
+// pool's publish is replaced, and a restart is a new Member on the same folder (or on a copy of it, for a crash).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Member } from '../src/member.ts';
+import { generateSecretKey, getPublicKey, nowSeconds } from '../../../src/event.ts';
+import { giftWrap, makeRumor, unwrap, getConversationKey } from '../../../src/seal.ts';
+import { askRumor } from '../../../src/entries.ts';
+
+const folder = () => mkdtempSync(join(tmpdir(), 'sending-'));
+function mk({ dir = folder(), hooks = {}, ...cfg } = {}) {
+  const m = new Member({ name: 't', dir, inboxRelays: ['wss://relay.example'], discoveryRelays: [], ...cfg }, hooks);
+  const out = [];
+  m.inboxOf = async () => ['wss://relay.example'];
+  m.pool.publish = async (wrap, relays, mayLeave = () => true) => {
+    if (!mayLeave()) return relays.map(relay => ({ relay, ok: false, message: 'stopped before it left' }));
+    out.push(wrap);
+    return relays.map(relay => ({ relay, ok: true, message: '' }));
+  };
+  const events = () => readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  return { m, dir, out, events };
+}
+const peer = () => { const sk = generateSecretKey(); return { sk, pk: getPublicKey(sk) }; };
+const note = (m, content = 'hello') => makeRumor({ kind: 14, created_at: nowSeconds(), tags: [], content }, m.pubkey);
+const approved = (m, to, r = note(m)) => { const token = m.approvals.ask(r, to, 's'); m.approve(token, true); return { token, r }; };
+/** A process that ends right now: what is on disk is all that is left. */
+const crash = dir => { const copy = folder(); cpSync(dir, copy, { recursive: true }); return copy; };
+const due = m => { for (const p of Object.values(m.st.pending)) p.last = 0; };
+const to = wrap => wrap.tags[0][1];
+const defer = () => { let go; const wait = new Promise(r => { go = r; }); return { wait, go }; };
+/** 64 hex characters that are no point on the curve. */
+const badKey = (() => { const { sk } = peer(); for (let i = 0; ; i++) { const k = i.toString(16).padStart(64, '0'); try { getConversationKey(sk, k); } catch { return k; } } })();
+
+for (const way of ['send', 'sendApproved']) {
+  test(`${way}: if the save fails nothing leaves, the caller is told, and the approval is still good, once`, async () => {
+    const { m, dir, out } = mk(), a = peer(), { token, r } = approved(m, a.pk);
+    const go = x => way === 'send' ? x.send(a.pk, r) : x.sendApproved(token);
+    const save = m.save; m.save = () => { throw new Error('ENOSPC'); };
+    await assert.rejects(go(m), /ENOSPC/);
+    due(m); await m.retryPending();
+    assert.equal(out.length, 0);
+    const b = mk({ dir: crash(dir) });
+    assert.ok(await go(b.m)); assert.ok(!await go(b.m)); assert.equal(b.out.length, 1);
+    m.save = save;
+    assert.ok(await go(m)); assert.ok(!await go(m)); assert.equal(out.length, 1);
+    m.pool.close(); b.m.pool.close();
+  });
+
+  test(`${way}: a crash at any moment leaves either a good approval or the one sealed message, never both or neither`, async () => {
+    const { m, dir, out } = mk(), a = peer(), { token, r } = approved(m, a.pk), copies = [];
+    const at = f => (...x) => { copies.push(crash(dir)); const y = f(...x); copies.push(crash(dir)); return y; };
+    m.save = at(m.save.bind(m)); m.inboxOf = at(m.inboxOf); const publish = m.pool.publish;
+    m.pool.publish = async (...x) => { copies.push(crash(dir)); const y = await publish(...x); copies.push(crash(dir)); return y; };
+    await (way === 'send' ? m.send(a.pk, r) : m.sendApproved(token));
+    assert.equal(out.length, 1); assert.ok(copies.length >= 8);
+    const seen = { approval: 0, message: 0 };
+    for (const c of copies) {
+      const b = mk({ dir: c }), sealed = Object.values(b.m.st.pending), good = b.m.approvals.view(token).state === 'yes';
+      assert.equal(sealed.length + (good ? 1 : 0), 1);
+      seen[good ? 'approval' : 'message']++;
+      await b.m.sendApproved(token); due(b.m); await b.m.retryPending();
+      assert.equal(new Set(b.out.map(w => w.id)).size, 1);
+      if (!good) assert.equal(b.out[0].id, out[0].id, 'the same wrap, not a second one');
+      b.m.pool.close();
+    }
+    assert.ok(seen.approval && seen.message); m.pool.close();
+  });
+}
+
+test('an approved message is kept until its ack even when the caller asks for no tracking', async () => {
+  const { m } = mk(), a = peer(), { r } = approved(m, a.pk);
+  m.pool.publish = async () => [{ relay: 'r', ok: false, message: 'x' }];
+  await m.send(a.pk, r, { track: false });
+  assert.equal(Object.keys(m.st.pending).length, 1); m.pool.close();
+});
+
+test('a message that can\'t be sealed for one recipient reaches the others; the owner sees which one failed', async () => {
+  const other = []; const { m, out, events } = mk({ hooks: { onOther: (what, d) => other.push([what, d]) } }), a = peer(), b = peer();
+  const { token, r } = approved(m, [badKey, a.pk, b.pk]);
+  assert.equal(await m.sendApproved(token), r.id);
+  assert.deepEqual(out.map(to).sort(), [a.pk, b.pk].sort());
+  assert.match(m.st.failed[`${r.id}:${badKey}`].reason, /sealed/);
+  assert.ok(events().some(e => e.ev === 'cannot_deliver' && e.to === badKey));
+  assert.deepEqual(other.map(([w, d]) => [w, d.to]), [['cannot_deliver', badKey]]);
+  assert.equal(await m.sendApproved(token), null, 'the others don\'t get it again'); assert.equal(out.length, 2);
+  m.pool.close();
+});
+
+test('one recipient whose lookup fails doesn\'t stop the others, and is tried again', async () => {
+  const { m, out } = mk(), a = peer(), b = peer(), { token } = approved(m, [a.pk, b.pk]), first = [a.pk, b.pk].sort()[0];
+  let broken = true; m.inboxOf = async pk => { if (broken && pk === first) throw new Error('lookup'); return ['wss://relay.example']; };
+  await m.sendApproved(token); assert.equal(out.length, 1);
+  broken = false; for (const p of Object.values(m.st.pending)) if (p.to === first) p.last = 0;
+  await m.retryPending(); assert.equal(out.length, 2); m.pool.close();
+});

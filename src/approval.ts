@@ -283,6 +283,20 @@ export class Approvals {
     return null;
   }
 
+  /**
+   * Remember what every approval still covers. The returned function gives `to` their place back: for a message that
+   * was taken but could not be recorded or sealed, so that a failure doesn't use up the owner's yes.
+   */
+  checkpoint(): (to: readonly string[]) => void {
+    const was = [...this.items.values()].map(a => ({ a, left: a.left, state: a.state }));
+    return to => {
+      for (const { a, left, state } of was) {
+        const back = left.filter(x => to.includes(x) && !a.left.includes(x));
+        if (back.length) { a.left = [...a.left, ...back]; a.state = state; }
+      }
+    };
+  }
+
   private intact(a: Approval): boolean {
     try {
       return isBareRumor(a.rumor) && sendFingerprint(a.rumor, a.to) === a.fp && a.left.every(x => a.to.includes(x));
