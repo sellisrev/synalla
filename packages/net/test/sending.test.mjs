@@ -206,6 +206,64 @@ test('a no after the owner allowed a private value counts too', async () => {
   assert.equal(await m.sendApproved(token), null); assert.equal(await m.send(a.pk, r), false); assert.equal(out.length, 0); m.pool.close();
 });
 
+test('the same message approved twice: a no to one of them stops it, or says truthfully that it has left', async () => {
+  for (const sentFirst of [false, true]) {
+    const other = [], { m, out } = mk({ hooks: { onOther: (w, d) => other.push(d) } }), a = peer(), r = note(m), one = approved(m, a.pk, r), two = approved(m, a.pk, r);
+    if (!sentFirst) m.inboxOf = async () => [];
+    await m.sendApproved(one.token); assert.equal(m.approve(two.token, false), 'no');
+    m.inboxOf = async () => ['wss://relay.example']; due(m); if (!sentFirst) await m.retryPending();
+    assert.equal(out.length, sentFirst ? 1 : 0); assert.deepEqual([other[0].stopped, other[0].left], sentFirst ? [[], [a.pk]] : [[a.pk], []]);
+    assert.equal(await m.sendApproved(two.token), null); m.pool.close();
+  }
+  const { m, out } = mk(), a = peer(), r = note(m), one = approved(m, a.pk, r), two = approved(m, a.pk, r); // neither sent yet
+  m.approve(two.token, false); assert.equal(await m.sendApproved(one.token), null); assert.equal(await m.send(a.pk, r), false); assert.equal(out.length, 0); m.pool.close();
+});
+
+const VALUE = [{ kind: 'address', value: 'Zieglergasse 41/7, 1070 Vienna' }];
+/** An approved message that a relay got but did not confirm; then the owner marks a value in it, and the retry puts it on a card. */
+async function heldAfterTry() {
+  let list = []; const other = [], x = mk({ hooks: { privateValues: () => list, onOther: (w, d) => other.push([w, d]) } }), a = peer(), { token, r } = approved(x.m, a.pk, note(x.m, 'Zieglergasse 41'));
+  const publish = x.m.pool.publish; x.m.pool.publish = async (...y) => (await publish(...y)).map(v => ({ ...v, ok: false }));
+  await x.m.sendApproved(token); x.m.pool.publish = publish; list = VALUE; due(x.m); await x.m.retryPending();
+  assert.equal(x.out.length, 1); assert.equal(x.m.held().length, 1);
+  return { ...x, a, r, token, other, card: x.m.held()[0], hooks: x.m.hooks };
+}
+
+test('a message a relay may have, held for a private value: the card says so, a yes sends the same wrap, a no says that it may have left', async () => {
+  for (const restart of [false, true]) {
+    const x = await heldAfterTry(); assert.match(x.card.summary, /may already have it/);
+    const y = restart ? mk({ dir: crash(x.dir), hooks: x.hooks }) : x;
+    y.m.allowPrivate(x.card.token, true); await y.m.sendApproved(x.card.token);
+    assert.equal(y.out.at(-1).id, x.out[0].id); assert.equal(y.out.length, restart ? 1 : 2); y.m.pool.close();
+  }
+  const x = await heldAfterTry(); assert.equal(x.m.allowPrivate(x.card.token, false), 'no');
+  assert.deepEqual(x.other, [['taken_back', { id: x.r.id, stopped: [], mayHaveLeft: [x.a.pk], left: [] }]]); x.m.pool.close();
+});
+
+test('a no with the first token also covers the card the message went to; what never left is not called sent', async () => {
+  let list = []; const other = [], { m, out } = mk({ hooks: { privateValues: () => list, onOther: (w, d) => other.push(d) } }), a = peer(), { token } = approved(m, a.pk, note(m, 'Zieglergasse 41'));
+  m.inboxOf = async () => { list = VALUE; return ['wss://relay.example']; }; await m.sendApproved(token);
+  assert.equal(m.held().length, 1); assert.equal(m.approve(token, false), 'no'); assert.deepEqual(other[0].stopped, [a.pk]);
+  assert.equal(m.held().length, 0); list = []; m.inboxOf = async () => [];
+  const two = approved(m, a.pk, note(m, 'two')); await m.sendApproved(two.token); for (const p of Object.values(m.st.pending)) p.until = 0;
+  await m.retryPending(); m.approve(two.token, false); assert.deepEqual(other.at(-1).stopped, [a.pk]); assert.equal(out.length, 0); m.pool.close();
+});
+
+test('a no whose save fails holds, and the owner is told once it is saved', async () => {
+  const other = [], { m, out } = mk({ hooks: { onOther: (w, d) => other.push(d) } }), a = peer(), { token } = approved(m, a.pk);
+  m.inboxOf = async () => []; await m.sendApproved(token); const save = m.save; m.save = () => { throw new Error('ENOSPC'); };
+  assert.throws(() => m.approve(token, false), /ENOSPC/); assert.equal(other.length, 0); m.save = save;
+  assert.equal(m.approve(token, false), 'no'); assert.deepEqual(other.map(d => d.stopped), [[a.pk]]); assert.equal(out.length, 0); m.pool.close();
+});
+
+test('a value marked while a relay is still connecting stops the message; two messages with the same text get a card each', async () => {
+  let list = []; const { m, out } = mk({ hooks: { privateValues: () => list } }), a = peer(), publish = m.pool.publish;
+  const one = approved(m, a.pk, note(m, 'Zieglergasse 41')), two = approved(m, a.pk, makeRumor({ kind: 14, created_at: nowSeconds() - 5, tags: [], content: 'Zieglergasse 41' }, m.pubkey));
+  m.pool.publish = (...x) => { list = VALUE; return publish(...x); };
+  const p = m.sendApproved(one.token), q = m.sendApproved(two.token); await p; await q; due(m); await m.retryPending();
+  assert.equal(out.length, 0); assert.equal(m.held().length, 2); m.pool.close();
+});
+
 test('a home that ended between the yes and the sending tells the owner at the next start', async () => {
   const a = mk(), p = peer(), { token, r } = approved(a.m, p.pk); a.m.stop();
   const other = [], b = mk({ dir: a.dir, hooks: { onOther: (w, d) => other.push([w, d]) } });
@@ -213,6 +271,40 @@ test('a home that ended between the yes and the sending tells the owner at the n
   assert.deepEqual(other, [['approved_not_sent', { id: r.id, kind: 14, to: [p.pk], expired: false }]]);
   assert.deepEqual(b.m.notSent().map(x => x.token), [token]);
   await b.m.sendApproved(token); assert.deepEqual(b.m.notSent(), []); b.m.stop();
+});
+
+test('a replaced home whose relay was still connecting hands nothing over, not even a retry or an ack', async () => {
+  const { m, dir, out } = mk(), a = peer(), { token } = approved(m, a.pk); m.setContacts([a.pk]); await m.sendApproved(token);
+  const publish = m.pool.publish, d = defer(); m.pool.publish = async (...x) => { await d.wait; return publish(...x); };
+  due(m); const retry = m.retryPending(), ask = receive(m, a, askRumor(askOf(), a.pk)); await new Promise(r => setTimeout(r, 5));
+  const b = mk({ dir }); d.go(); await retry; await ask;
+  assert.equal(out.length, 1); b.m.pool.close();
+});
+
+test('after stop() no relay is contacted; a folder that can\'t be opened stays with the home that is running', async () => {
+  const { m } = mk(); m.stop();
+  await assert.rejects(m.vouchFor(peer().pk), /stopped/); await assert.rejects(m.start(), /stopped/); assert.equal(m.pool.conn('wss://127.0.0.1:1').ws, null);
+  const x = mk(), path = join(x.dir, 'state.json'), good = readFileSync(path, 'utf8');
+  writeFileSync(path, 'broken'); assert.throws(() => mk({ dir: x.dir })); writeFileSync(path, good);
+  x.m.setContacts([peer().pk]); x.m.pool.close();
+});
+
+test('a hook whose promise fails does not end the process; what was sent before start() is not reported as unsent', async () => {
+  const one = mk(), a = peer(), first = approved(one.m, a.pk), second = approved(one.m, a.pk, note(one.m, 'two')); one.m.stop();
+  const other = [], b = mk({ dir: one.dir, hooks: { onOther: async (w, d) => { other.push(d.id); throw new Error('screen'); } } });
+  await b.m.sendApproved(first.token); await b.m.start(); await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(other, [second.r.id]); assert.ok(b.events().some(e => e.ev === 'on_other_error')); b.m.stop();
+});
+
+test('with a long window a no still finds a copy that has waited for more than a week', () => shifted(async later => {
+  const { m, out } = mk({ windowSeconds: 10 * 86400 }), a = peer(), { token } = approved(m, a.pk); m.inboxOf = async () => []; await m.sendApproved(token);
+  later(8 * 86400); m.prune(); assert.equal(m.approve(token, false), 'no');
+  m.inboxOf = async () => ['wss://relay.example']; await m.retryPending(); assert.equal(out.length, 0); m.pool.close();
+}));
+
+test('an ask is handled even if its ack can\'t be sent', async () => {
+  const { m } = mk(), a = peer(); let asked = 0; m.setContacts([a.pk]); m.setEntries([entry()]); m.hooks.onAsk = () => { asked++; return []; };
+  m.inboxOf = async () => { throw new Error('lookup'); }; await receive(m, a, askRumor(askOf(), a.pk)); assert.equal(asked, 1); m.pool.close();
 });
 
 // ---- what is checked is what is sealed ----

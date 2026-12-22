@@ -39,7 +39,7 @@ class RelayConn {
   }
 
   connect(): void {
-    if (this.closed) return;
+    if (this.closed || this.pool.closed) return;
     let ws: WebSocket;
     try { ws = new WebSocket(this.url); } catch (err) { this.retry(String(err)); return; }
     this.ws = ws;
@@ -163,6 +163,8 @@ export class RelayPool {
   subs = new Map<string, Sub>();
   log: PoolLog;
   maxBackoffMs: number;
+  /** After close() no relay is contacted any more. */
+  closed = false;
 
   constructor({ log = () => {}, maxBackoffMs = 60_000 }: { log?: PoolLog; maxBackoffMs?: number } = {}) {
     this.log = log;
@@ -214,6 +216,7 @@ export class RelayPool {
   }
 
   close(): void {
+    this.closed = true;
     for (const c of this.conns.values()) c.close();
   }
 }

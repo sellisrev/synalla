@@ -63,7 +63,7 @@ const sybil = new Set(atk('sybil').filter(a => a.action === 'inbox_list').map(a 
   const fz = new Set(atk('fuzzer').filter(a => a.action === 'identities').map(a => a.detail?.pubkey));
   const actions = {};
   for (const a of atk('fuzzer')) actions[a.action] = (actions[a.action] ?? 0) + 1;
-  const crashes = all(e => e.ev === 'wrap_error' || e.ev === 'retry_error');
+  const crashes = all(e => ['wrap_error', 'retry_error', 'send_error'].includes(e.ev));
   const accepted = all(e => e.ev === 'received' && fz.has(e.from) && e.tier !== 'D');
   const replies = sentTo(fz);
   const starts = Object.fromEntries(ids.map(id => [id, ev[id].filter(e => e.ev === 'started').length]));

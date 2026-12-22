@@ -100,7 +100,10 @@ interface State {
   forgotten?: number;
   pending: Record<string, Pending>;
   delivered: Record<string, { to: string; kind: number; first: number; ackedAt: number; attempts: number }>;
-  failed: Record<string, { to: string; kind: number; first: number; reason: string }>;
+  /** Messages held because of a private value, sealed before that: a yes sends this same wrap, as a relay may already have it. */
+  aside?: Record<string, Pending>;
+  /** `handed`: whether a relay got it. */
+  failed: Record<string, { to: string; kind: number; first: number; reason: string; handed?: 'no' | 'maybe' | 'yes' }>;
   lastWrapAt: number;
   contacts: string[];
   entries: Entry[];
@@ -151,9 +154,13 @@ export class Member {
     const given = Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) as MemberConfig;
     this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, wrapExpirySeconds: 0, allowPrivateRelays: false, ...given };
     mkdirSync(cfg.dir, { recursive: true });
+    const before = existsSync(this.claimPath()) ? readFileSync(this.claimPath(), 'utf8') : null;
     writeFileSync(this.claimPath(), this.claim); // before reading, so that an older Member can't save after we read
     for (const f of readdirSync(cfg.dir)) if (/^state\.json\..*tmp$/.test(f)) rmSync(join(cfg.dir, f), { force: true }); // writes that were never finished
-    this.st = this.load();
+    try { this.st = this.load(); } catch (err) { // nothing was opened, so a home that is still running keeps the folder
+      if (before !== null) writeFileSync(this.claimPath(), before);
+      throw err;
+    }
     this.pubkey = getPublicKey(this.st.sk);
     this.hooks = hooks;
     this.pool = new RelayPool({ log: l => this.log({ ...l }) });
@@ -203,6 +210,9 @@ export class Member {
     return false;
   }
 
+  /** current(), for the moment before a handover to a relay: when in doubt, no. */
+  private surelyCurrent(): boolean { try { return this.current(); } catch { return false; } }
+
   private mustBeCurrent() { if (!this.current()) throw new Error('this home was stopped, or its folder was opened again'); }
 
   private close() {
@@ -239,7 +249,12 @@ export class Member {
   /** Something the owner should see: in the log and to the hook. No message text and no token in it. */
   private tell(what: string, detail: Record<string, unknown>) {
     this.log({ ev: what, ...detail });
-    try { this.hooks.onOther?.(what, detail); } catch { this.log({ ev: 'on_other_error', what }); }
+    this.call(() => this.hooks.onOther?.(what, detail), { ev: 'on_other_error', what });
+  }
+
+  /** Call a hook that only shows something: whether it throws or its promise fails, nothing here stops. */
+  private call(hook: () => unknown, failed: Record<string, unknown>) {
+    try { Promise.resolve(hook()).catch(() => this.log(failed)); } catch { this.log(failed); }
   }
 
   /** Every plaintext this member sends, for the audit (a real daemon keeps this as its outgoing log). */
@@ -258,7 +273,9 @@ export class Member {
   // ---- start and stop ----------------------------------------------------------------------
 
   async start(): Promise<void> {
-    for (const { id, kind, to, expired } of this.leftOver.splice(0)) this.tell('approved_not_sent', { id, kind, to, expired });
+    this.mustBeCurrent();
+    const still = new Set(this.approvals.notSent().map(a => a.token));
+    for (const { token, id, kind, to, expired } of this.leftOver.splice(0)) if (still.has(token) || this.approvals.view(token)?.state === 'expired') this.tell('approved_not_sent', { id, kind, to, expired });
     const now = nowSeconds();
     const list = createInboxList(this.st.sk, this.cfg.inboxRelays, { createdAt: now, allowPrivate: this.cfg.allowPrivateRelays });
     const where = [...new Set([...this.cfg.discoveryRelays, ...this.cfg.inboxRelays])];
@@ -314,6 +331,7 @@ export class Member {
   }
 
   async vouchFor(subject: string): Promise<PublishResult[]> {
+    this.mustBeCurrent();
     const v = createVouch(this.st.sk, subject, { createdAt: nowSeconds() });
     this.addVouch(v);
     return this.pool.publish(v, this.cfg.discoveryRelays);
@@ -359,7 +377,7 @@ export class Member {
   private showHeld(token: string | null) {
     const card = token === null ? undefined : this.held().find(c => c.token === token);
     if (!card) return;
-    try { this.hooks.onHeld?.(card); } catch { this.log({ ev: 'on_held_error' }); } // its text may quote the card
+    this.call(() => this.hooks.onHeld?.(card), { ev: 'on_held_error' }); // its text may quote the card
   }
 
   /** Run `f`; the owner's screen gets every card that is new after it. */
@@ -377,8 +395,15 @@ export class Member {
     try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return 'unreadable'; }
     if (kinds.every(k => allowed.includes(k))) return null;
     this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds });
-    for (const t of to) if (this.st.pending[`${rumor.id}:${t}`]?.unsent) delete this.st.pending[`${rumor.id}:${t}`]; // the card takes their place
-    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'stopped'));
+    let tried = false;
+    for (const t of to) { // the card takes their place
+      const key = `${rumor.id}:${t}`, p = this.st.pending[key];
+      if (!p?.unsent) continue;
+      tried ||= p.unsent.tried !== false;
+      (this.st.aside ??= {})[key] = p;
+      delete this.st.pending[key];
+    }
+    this.withCards(() => this.approvals.hold(rumor, to, tried ? 'A message that was about to leave; a relay may already have it' : 'A message that was about to leave', kinds, 'stopped'));
     this.save();
     return 'held';
   }
@@ -410,7 +435,7 @@ export class Member {
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
     if (!relays.length) { this.log({ ev: 'ack_not_sent', to, kind: rumor.kind, id: rumor.id, why: 'no inbox list found' }); return false; }
     const wrap = this.seal(to, rumor);
-    return this.published('sent', { to, kind: rumor.kind, id: rumor.id, wrap: wrap.id }, await this.pool.publish(wrap, relays, () => !this.closed));
+    return this.published('sent', { to, kind: rumor.kind, id: rumor.id, wrap: wrap.id }, await this.pool.publish(wrap, relays, () => this.surelyCurrent()));
   }
 
   private seal(to: string, rumor: Rumor): NostrEvent {
@@ -432,12 +457,19 @@ export class Member {
    */
   private queue(to: string[], rumor: Rumor, allowed: readonly FoundKind[], giveBack: (to: string[]) => void): string[] {
     if (this.stopped(to, rumor, allowed) === 'held') return []; // unreadable: it waits in `pending`
-    const now = nowSeconds(), keys: string[] = [], added: string[] = [], bad: string[] = [];
+    const now = nowSeconds(), keys: string[] = [], added: string[] = [], bad: string[] = [], reused: Record<string, Pending> = {};
     for (const t of to) {
       const key = `${rumor.id}:${t}`, old = this.st.pending[key];
       if (old) { // this message is already on its way to them: one wrap is enough
         if (old.unsent) old.unsent.allowed = [...new Set([...old.unsent.allowed, ...allowed])];
         keys.push(key);
+        continue;
+      }
+      const aside = this.st.aside?.[key];
+      if (aside?.unsent) { // sealed earlier: the same wrap goes out
+        this.st.pending[key] = { ...aside, last: 0, attempts: 0, until: now + this.cfg.windowSeconds, unsent: { ...aside.unsent, allowed: [...allowed] } };
+        reused[key] = aside; delete this.st.aside![key];
+        keys.push(key); added.push(key);
         continue;
       }
       let wrap: NostrEvent;
@@ -446,9 +478,10 @@ export class Member {
       keys.push(key); added.push(key);
     }
     giveBack(bad);
-    const told = bad.map(t => this.fail({ id: rumor.id, to: t, kind: rumor.kind, first: now, attempts: 0 }, 'it could not be sealed for this recipient'));
+    const told = bad.map(t => this.fail({ id: rumor.id, to: t, kind: rumor.kind, first: now, attempts: 0, unsent: { rumor, allowed: [], logged: false, tried: false } }, 'it could not be sealed for this recipient'));
     try { this.save(); } catch (err) {
       for (const k of added) delete this.st.pending[k];
+      Object.assign(this.st.aside ??= {}, reused);
       giveBack(to);
       throw err;
     }
@@ -457,8 +490,8 @@ export class Member {
   }
 
   /** Record a message that will not be tried again. The caller calls the result, which tells the owner, once its own step is complete. */
-  private fail(p: Pick<Pending, 'id' | 'to' | 'kind' | 'first' | 'attempts'>, why: string): () => void {
-    this.st.failed[`${p.id}:${p.to}`] = { to: p.to, kind: p.kind, first: p.first, reason: `${why} (${p.attempts} attempts)` };
+  private fail(p: Pick<Pending, 'id' | 'to' | 'kind' | 'first' | 'attempts' | 'unsent'>, why: string): () => void {
+    this.st.failed[`${p.id}:${p.to}`] = { to: p.to, kind: p.kind, first: p.first, reason: `${why} (${p.attempts} attempts)`, handed: !p.unsent ? 'yes' : p.unsent.tried === false ? 'no' : 'maybe' };
     return () => this.tell('cannot_deliver', { to: p.to, kind: p.kind, id: p.id, why, attempts: p.attempts });
   }
 
@@ -483,8 +516,11 @@ export class Member {
     if (!relays.length) { this.log({ ev: 'no_inbox_yet', to: p.to, kind: p.kind, id: p.id, attempt: p.attempts }); return false; }
     p.relays = relays;
     const mayLeave = () => {
-      if (!waiting()) return false;
-      if (!p.unsent || p.unsent.tried) return true;
+      if (!this.surelyCurrent() || !waiting()) return false;
+      if (!p.unsent) return true;
+      // Connecting can take seconds: a value marked meanwhile stops the message here, and the next try puts it on a card.
+      try { if (!this.approvals.privateKinds(p.unsent.rumor).every(k => p.unsent!.allowed.includes(k))) return false; } catch { return false; }
+      if (p.unsent.tried) return true;
       p.unsent.tried = true;
       try { this.save(); return true; } catch { p.unsent.tried = false; this.log({ ev: 'save_error', id: p.id }); return false; }
     };
@@ -543,7 +579,7 @@ export class Member {
   private async accept(innerId: string, sender: string, now: number) {
     this.st.acked[innerId] = { sender, first: now, lastAck: now, reacks: 0, sent: 0 };
     this.save();
-    await this.ack(innerId, sender);
+    try { await this.ack(innerId, sender); } catch (err) { this.log({ ev: 'ack_error', id: innerId, err: String(err) }); } // the message itself is still handled
   }
 
   private async handleWrap(e: NostrEvent, relay: string): Promise<void> {
@@ -692,30 +728,38 @@ export class Member {
    * served, who may have been (a relay was given the message but didn't confirm it) and who was. 'used': all had left.
    */
   approve(token: unknown, yes: unknown): string {
-    const told = this.takeBack(token, yes);
+    if (yes === false) this.takeBack(token);
     const s = this.approvals.answer(token, yes);
-    this.save();
+    this.saveAnswer();
     this.log({ ev: 'approval_answer', token: typeof token === 'string' ? token.slice(0, 16) : '?', state: s });
-    told();
     return s;
   }
 
-  /** The no after a yes, for what is already in `pending`. Returns what tells the owner, to be called once it is saved. */
-  private takeBack(token: unknown, yes: unknown): () => void {
-    if (yes !== false) return () => {};
-    const unserved = this.approvals.notSent().find(a => a.token === token)?.to ?? [], stopped: string[] = [], mayHaveLeft: string[] = [], left: string[] = [];
-    let id = '';
-    this.approvals.takeBack(token, (of, served) => {
-      id = of;
-      for (const t of served) {
-        const p = this.st.pending[`${of}:${t}`];
-        if (!p?.unsent) { left.push(t); continue; }
-        (p.unsent.tried === false ? stopped : mayHaveLeft).push(t);
-        delete this.st.pending[`${of}:${t}`];
-      }
-      return stopped.length + mayHaveLeft.length > 0;
-    });
-    return () => { if (unserved.length + stopped.length + mayHaveLeft.length) this.tell('taken_back', { id, stopped: [...unserved, ...stopped], mayHaveLeft, left }); };
+  /** What a no did, kept until it is saved. */
+  private untold: (() => void)[] = [];
+
+  /** Save, then tell the owner what a no did. If the save fails the no holds in memory, and is told after the next answer that is saved. */
+  private saveAnswer() {
+    this.save();
+    for (const tell of this.untold.splice(0)) tell();
+  }
+
+  /** The no after a yes: judge every recipient by where the message is now, and stop each copy that can be stopped. */
+  private takeBack(token: unknown, card = false) {
+    const a = this.approvals.approved(token);
+    if (!a || (a.state === 'held') !== card) return;
+    const stopped: string[] = [], mayHaveLeft: string[] = [], left: string[] = [], copies: string[] = [];
+    for (const t of a.to) {
+      const key = `${a.id}:${t}`, p = this.st.pending[key], copy = p?.unsent ? p : this.st.aside?.[key], f = this.st.failed[key];
+      if (copy?.unsent) { copies.push(key); (copy.unsent.tried === false ? stopped : mayHaveLeft).push(t); }
+      else if (p || this.st.delivered[key] || f?.handed === 'yes') left.push(t);
+      else if (f ? f.handed === 'no' : a.left.includes(t)) stopped.push(t);
+      else mayHaveLeft.push(t);
+    }
+    if (card ? !mayHaveLeft.length : a.state !== 'yes' && !stopped.length && !mayHaveLeft.length) return;
+    for (const k of copies) { delete this.st.pending[k]; delete this.st.aside?.[k]; }
+    this.approvals.takeBack(token as string);
+    this.untold.push(() => this.tell('taken_back', { id: a.id, stopped, mayHaveLeft, left }));
   }
 
   /** For the owner's screen only: messages held because of a private value. Never offer this to a model as a tool. */
@@ -729,11 +773,10 @@ export class Member {
    * sends it, once. A no after the yes works as in approve(). Never offer this to a model as a tool.
    */
   allowPrivate(token: unknown, yes: unknown): string {
-    const told = this.takeBack(token, yes);
+    if (yes === false) { this.takeBack(token); this.takeBack(token, true); }
     const s = this.withCards(() => this.approvals.allowPrivate(token, yes));
-    this.save();
+    this.saveAnswer();
     this.log({ ev: 'private_answer', state: s });
-    told();
     return s;
   }
 
@@ -784,11 +827,12 @@ export class Member {
     // Delivery records and our own asks: kept a week past their window (review 8 Dec #12).
     const done = now - this.cfg.windowSeconds - 7 * 86400;
     for (const m of [this.st.delivered, this.st.failed]) for (const [k, d] of Object.entries(m)) if (d.first < done) delete m[k];
+    for (const [k, p] of Object.entries(this.st.aside ?? {})) if (p.first < done - this.cfg.windowSeconds) delete this.st.aside![k]; // a card can wait one more window
     for (const [k, a] of Object.entries(this.st.myAsks)) if (a.at < done) delete this.st.myAsks[k];
     for (const [k, c] of this.inboxCache) if (c.at < now - 3600) this.inboxCache.delete(k);
     for (const [k, t] of this.askTimes) if (!t.some(x => x > now - 86400)) this.askTimes.delete(k);
     for (const [k, a] of this.answerable) if (a.at < now - 86400) this.answerable.delete(k);
-    this.approvals.prune();
+    this.approvals.prune(2 * this.cfg.windowSeconds + 7 * 86400); // longer than a copy can wait, so that a no still finds it
     this.junkWraps.clear();
     this.save();
   }
