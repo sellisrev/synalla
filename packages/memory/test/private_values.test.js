@@ -66,19 +66,21 @@ test('the usual ways a record writes these facts are understood', () => {
     ['child', 'June', 'name: June'], ['child', 'léa', 'name: léa'], ['children', 'Léa and Tom', 'name: Léa,name: Tom'], ['daughter', '王芳', 'name: 王芳'], ['husband', "D'Arcy", "name: D'Arcy"], ['son', 'Max (5)', 'name: Max'],
     ['partner', 'Tomas Reuel, architect', 'name: Reuel,name: Tomas'], ['lives_at', '14208 Oak Street, Boise', 'address: 14208 Oak Street, Boise'], ['address', '4 The Green, Leeds', 'address: 4 The Green, Leeds'],
     ['whatsapp', '0660 4182297', 'phone: 0660 4182297'], ['telefon', '+43 660 4182297', 'phone: +43 660 4182297'], ['personal_phone', 'Tel. (01) 523 45 67', 'phone: (01) 523 45 67'],
-    ['primary_school', 'Oakwood', 'school: Oakwood'], ['attends', 'Volksschule Kenyongasse', 'school: Volksschule Kenyongasse'], ['school', 'VS Kenyongasse, 1070 Wien', 'school: VS Kenyongasse'],
+    ['primary_school', 'Oakwood', 'school: Oakwood'], ['address', '221 5th Avenue, New York', 'address: 221 5th Avenue, New York'], ['address', 'Zieglergasse 41, 2nd floor', 'address: Zieglergasse 41, 2nd floor'],
+    ['address', 'Zieglergasse 41, 1070 Vienna (3 rooms)', 'address: Zieglergasse 41, 1070 Vienna (3 rooms)'], ['new_address', 'zieglergasse 41, wien', 'address: zieglergasse 41, wien'], ['moved_to', 'Neugasse 5, Graz', 'address: Neugasse 5, Graz'], ['attends', 'Volksschule Kenyongasse', 'school: Volksschule Kenyongasse'], ['school', 'VS Kenyongasse, 1070 Wien', 'school: VS Kenyongasse'],
   ]) assert.equal(by(p, o).join(), v, `${p}: ${o}`);
 });
 
 test('other sentences under the same headings give no value', () => {
   for (const [p, o] of [['baby_name', 'Not decided'], ['partner', 'Working From Home'], ['mother', 'Lives in Salzburg'], ['kids', 'Two Boys'], ['partner', 'Siemens AG'], ['family', 'Christmas in Graz'], ['lives_in', 'Vienna 7'], ['lives_in', 'a flat with 3 rooms'],
     ['home', '3-bedroom flat, 85 m2'], ['home_internet', 'Magenta 250 Mbit'], ['doctor_address', 'Neubaugasse 12, Wien'], ['address', 'moving in 3 weeks'], ['phone', 'Pixel 9, bought 2026-12-01'], ['phone', 'ported on 12.05.2027'],
-    ['email_from', 'news@shop.example'], ['kindergarten_starts', 'Monday'], ['attends', 'Yoga on Tuesdays'], ['school', 'Not decided yet'], ['school', 'First Grade'], ['goes_to_school', 'By Bike']])
+    ['email_from', 'news@shop.example'], ['kindergarten_starts', 'Monday'], ['attends', 'Yoga on Tuesdays'], ['school', 'Not decided yet'], ['school', 'First Grade'], ['goes_to_school', 'By Bike'],
+    ['school', 'Vienna'], ['address', 'Vienna 7'], ['school', 'Holidays'], ['school', 'Primary School'], ['attends', 'Driving School'], ['kids', 'Lego'], ['husband', 'Freelancer'], ['wife', 'pregnant'], ['address', 'Room 12'], ['address', 'Terminal 3'], ['address', 'Tax Residence Austria 2026']])
     assert.deepEqual(show(knownPrivate([{ subject: 'Anna', predicate: p, object: o }], 'Anna')), [], `${p}: ${o}`);
 });
 
 test('the owner\'s surname is found with titles, suffixes and the surname first', () => {
-  for (const [o, v] of [['Dr Anna Morvanec PhD', 'Morvanec'], ['Morvanec, Anna', 'Morvanec'], ['Anna van der Berg', 'Berg'], ['Anna Morvanec Jr', 'Morvanec']]) assert.deepEqual(knownPrivate([], o), [{ kind: 'name', value: v }]);
+  for (const [o, v] of [['Dr Anna Morvanec PhD', 'Morvanec'], ['Morvanec, Anna', 'Morvanec'], ['Anna van der Berg', 'Berg'], ['Anna Morvanec Jr', 'Morvanec'], ['Anna Morvanec MBA', 'Morvanec'], ['Anna Morvanec - Synalla', 'Morvanec'], ['Anna Morvanec and Tom Reuel', 'Morvanec']]) assert.deepEqual(knownPrivate([], o), [{ kind: 'name', value: v }]);
   for (const o of ['Anna M.', 'Anna (Mum)', 'Anna at home']) assert.deepEqual(knownPrivate([], o), []);
 });
 
@@ -88,7 +90,7 @@ test('a value put back stays on the list even when the records no longer hold it
 });
 
 test('a value that can\'t be recognised in a message is not accepted, with a reason', () => {
-  for (const [k, v] of [['phone', '12'], ['email', 'home'], ['address', '...'], ['name', ' '], ['school', ''], ['name', '\u3164\u200b'], ['shoe', '44'], ['name', 'x'.repeat(201)]]) assert.equal(typeof privateValueProblem(k, v), 'string', `${k} ${v}`);
+  for (const [k, v] of [['phone', '12'], ['email', 'home'], ['address', '...'], ['name', ' '], ['school', ''], ['name', '\u3164\u200b'], ['name', '\u037a'], ['shoe', '44'], ['name', 'x'.repeat(201)]]) assert.equal(typeof privateValueProblem(k, v), 'string', `${k} ${v}`);
   for (const [k, v] of [['phone', '0660 4182297'], ['email', 'a@example.net'], ['address', 'Rose Cottage'], ['name', 'Bo'], ['school', 'VS Kenyongasse']]) assert.equal(privateValueProblem(k, v), null);
   const s = store(); assert.equal(typeof setPrivate(s, 'phone', '12', true), 'string'); assert.deepEqual(show(privateValues(s, 'Anna Morvanec')), KNOWN); s.close();
 });

@@ -59,6 +59,9 @@ export function sendFingerprint(r: Pick<Rumor, 'pubkey' | 'created_at' | 'kind' 
 
 export type ApprovalState = 'open' | 'held' | 'yes' | 'no' | 'used' | 'expired';
 
+/** Why a message is held: an agent's draft, a standing rule's answer, or a message already allowed to leave that was stopped. */
+export type HeldFrom = 'draft' | 'rule' | 'stopped';
+
 export interface Approval {
   token: string;
   fp: string;
@@ -77,8 +80,7 @@ export interface Approval {
   kinds?: FoundKind[];
   /** The kinds the owner allowed in this message. */
   allowed?: FoundKind[];
-  /** Who wanted to send a held message: an agent's draft, or a standing rule. */
-  from?: 'draft' | 'rule';
+  from?: HeldFrom;
 }
 
 /** What the owner's screen shows for a held message: everything that would be sent, and why it was held. */
@@ -114,9 +116,14 @@ function copyApproval(a: Approval): Approval {
 }
 
 /** What a message says, without when it was written and, for a rule's answer, without the ask it answers. */
-function undated(r: Rumor, from: 'draft' | 'rule'): string {
+function undated(r: Rumor, from: HeldFrom): string {
   let content = r.content;
-  try { const o: unknown = JSON.parse(content); if (o && typeof o === 'object' && !Array.isArray(o)) { delete (o as Record<string, unknown>)['at']; content = JSON.stringify(o); } } catch { /* plain text */ }
+  try {
+    const o = JSON.parse(content) as Record<string, unknown> | null;
+    // Only a plain time is left out, and only where nothing else gets lost (repeated keys, other spellings): text that
+    // differs must cost a new card, or an agent could try guesses behind one card.
+    if (o && typeof o === 'object' && !Array.isArray(o) && typeof o['at'] === 'number' && JSON.stringify(o) === content) { delete o['at']; content = JSON.stringify(o); }
+  } catch { /* plain text */ }
   return JSON.stringify([r.kind, content, from === 'rule' ? [] : r.tags]);
 }
 
@@ -152,12 +159,13 @@ export class Approvals {
 
   /**
    * Keep a message with a private value for the owner. Null when the same text to the same people already waits,
-   * whenever it was written, or when too many do.
+   * whenever it was written, or when too many do. No limit for
+   * messages that were already allowed to leave: dropping one would lose it unseen.
    */
-  hold(rumor: Rumor, to: string | readonly string[], summary: string, kinds: FoundKind[], from: 'draft' | 'rule'): string | null {
+  hold(rumor: Rumor, to: string | readonly string[], summary: string, kinds: FoundKind[], from: HeldFrom): string | null {
     const list = recipientList(to), waiting = this.waiting(from), text = undated(rumor, from);
     if (waiting.some(a => a.to.join() === list.join() && undated(a.rumor, from) === text)) return null;
-    if (from === 'draft' ? waiting.length >= MAX_HELD : waiting.length >= MAX_HELD_RULE.all || waiting.filter(a => a.to.join() === list.join()).length >= MAX_HELD_RULE.each) return null;
+    if (from !== 'stopped' && (from === 'draft' ? waiting.length >= MAX_HELD : waiting.length >= MAX_HELD_RULE.all || waiting.filter(a => a.to.join() === list.join()).length >= MAX_HELD_RULE.each)) return null;
     return this.add(rumor, list, summary, { state: 'held', kinds: [...kinds], from });
   }
 
@@ -168,15 +176,18 @@ export class Approvals {
     return token;
   }
 
-  private waiting(from: 'draft' | 'rule'): Approval[] {
+  private waiting(from: HeldFrom): Approval[] {
     return [...this.items.keys()].map(k => this.get(k)).filter((a): a is Approval => a?.state === 'held' && (a.from ?? 'draft') === from);
   }
 
   private open(): number { return [...this.items.keys()].filter(k => this.get(k)?.state === 'open').length; }
 
+  /** The tokens of all held messages, without checking the messages again. */
+  heldTokens(): string[] { return [...this.items.keys()].filter(k => this.get(k)?.state === 'held'); }
+
   /** For the owner's screen only: the messages held because of a private value. */
   held(): HeldCard[] {
-    return [...this.waiting('draft'), ...this.waiting('rule')].map(a => ({ token: a.token, fp: a.fp, to: [...a.to], summary: a.summary, kinds: [...(a.kinds ?? [])],
+    return [...this.waiting('draft'), ...this.waiting('rule'), ...this.waiting('stopped')].map(a => ({ token: a.token, fp: a.fp, to: [...a.to], summary: a.summary, kinds: [...(a.kinds ?? [])],
       content: a.rumor.content, tags: a.rumor.tags.map(t => [...t]), expires: a.expires, matched: this.check.matched?.(a.rumor) ?? [] }));
   }
 

@@ -26,9 +26,9 @@ const KIN = list(`child children son sons daughter daughters kid kids baby paren
   granddaughter grandchild grandmother grandfather niece nephew family kind kinder sohn tochter mann frau partnerin mutter vater bruder schwester enkel enfant enfants fils fille mari femme conjoint conjointe mere pere frere soeur`);
 /** Words that start a predicate without changing whose relative it is: has_partner, is_married_to, child_of. */
 const LINK = list('has is of to name names member first eldest youngest older younger married called named relation');
-const ADDRESS = list('address home_address postal_address shipping_address delivery_address mailing_address billing_address current_address private_address street_address residence adresse anschrift wohnadresse domicile');
+const ADDRESS = list('address has_address new_address old_address previous_address former_address home_address postal_address shipping_address delivery_address mailing_address billing_address current_address private_address street_address residence adresse anschrift wohnadresse domicile');
 /** These often hold a town or a sentence, so they need a street with its number. */
-const LIVES = list('lives lives_in lives_at lives_on home home_is residence_is resides_in resides_at wohnt wohnt_in habite habite_a');
+const LIVES = list('moved_to lives lives_in lives_at lives_on home home_is residence_is resides_in resides_at wohnt wohnt_in habite habite_a');
 const PHONE = list(`phone phone_number mobile mobile_number mobile_phone telephone telephone_number tel cell cellphone cell_phone home_phone work_phone personal_phone private_phone has_phone has_phone_number
   has_mobile contact_phone contact_number whatsapp whatsapp_number telefon telefonnummer handy handynummer portable`);
 const EMAIL = list('email e_mail mail email_address e_mail_address has_email personal_email private_email home_email work_email contact_email adresse_email');
@@ -43,11 +43,14 @@ const NOT_PART = list(`the and or not no yes none unknown undecided decided his 
   la le les un une der die das ein eine teacher doctor engineer architect pilot nurse lawyer austrian german french english portuguese italian spanish american british upper lower school book books bikes skis
   car seat carrier football tennis yoga church concert evening tonight morning mornings afternoon only bike bus homeschool first second third grade class name user owner home monday tuesday wednesday thursday
   friday saturday sunday january february march july august september october november december christmas easter gmbh ag inc ltd llc kg company airlines library club bank dog cat hund katze bello married single google
+  freelancer freelance pregnant healthy good fine well tbd lego holidays holiday vacation driving university retired student ceo founder manager writer author artist musician
   siemens deloitte openai microsoft amazon apple post office box`);
 const RELATION = /^(?:oma|opa|granny|grandma|grandpa|aunt|uncle|tante|onkel|mr|mrs|ms|dr|herr|her|his|their|our|my|son|daughter|sister|brother|wife|husband|partner|baby|child)$/;
 const STREET = /(?:gasse|stra(?:ss|ß)e|str\.?|weg|platz|allee|ring|ufer|steig|zeile)$|^(?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|drive|dr\.?|court|close|square|terrace|place|crescent|way|boulevard|blvd\.?|view|row|hill|park|rue|av\.?|bd\.?|chemin|impasse|quai|route|all[ée]e|passage|via|calle)$/iu;
-const UNIT = /\b\d+[.,]?\d*\s?(?:%|sqm|m2|m²|qm|mbit|euros?|eur|days?|weeks?|months?|years?|hours?|minutes?|degrees|grad|rooms?|zimmer|people|coats|posts?|letters?|kids|kinder|th|st|nd|rd|km)\b|%/iu;
-const TITLES = /^(?:dr|mag|prof|dipl|ing|mr|mrs|ms|mx|herr|frau|jr|sr|junior|senior|phd|md|ba|ma|msc|bsc|ii|iii)$/;
+const UNIT = /\b\d+[.,]?\d*\s?(?:%|sqm|m2|m²|qm|mbit|euros?|eur|days?|weeks?|months?|years?|hours?|minutes?|degrees|grad|rooms|zimmer|people|coats|posts?|letters?|kids|kinder|km)\b|%/iu;
+const TITLES = /^(?:dr|mag|prof|dipl|ing|mr|mrs|ms|mx|herr|frau|jr|sr|junior|senior|phd|md|ba|ma|mba|msc|bsc|ii|iii)$/;
+/** Towns and other lone words that say nothing about where someone lives or learns. */
+const TOO_WIDE = /^(?:vienna|wien|graz|linz|salzburg|berlin|hamburg|munich|munchen|zurich|paris|lyon|london|leeds|dublin|boston|austria|germany|france|england|room|terminal|gate|platform|tax|residence|zimmer|holidays?|driving|music|language|dance|public|private|local|new|old|the|a|of|in|bezirk|district)$/;
 /** No more than this many values from the records: a list nobody can read through would be switched off. */
 const MOST = 60;
 const words = (s: string) => s.split(/[^\p{L}\p{M}'’-]+/u).filter(Boolean);
@@ -78,11 +81,12 @@ function namesIn(object: string, oneSmall: boolean): string[] {
 /** The street part of an object that is an address. `street`: it needs a street word, since the predicate also holds towns. */
 function addressIn(object: string, street: boolean): string | null {
   const o = object.trim();
-  if (UNIT.test(o) || /@|\d{4}-\d{2}|\b(?:gmbh|post office box|http|www)\b/i.test(o) || o.length > 160) return null;
+  if (/@|\d{4}-\d{2}|\b(?:gmbh|post office box|http|www)\b/i.test(o) || o.length > 160) return null;
   const ok = o.split(/[,;\n]/).some(seg => {
     const s = seg.trim(), ws = words(s);
-    if (!/(?<!\d)\d{1,5}(?!\d)/.test(s) || !ws.some(w => w.length >= 3 && /^\p{Lu}/u.test(w)) || (ws.length === 1 && /^\d{4,}/.test(s))) return false;
-    return ws.some(w => STREET.test(w)) || (!street && /^(?:\d{1,5}\S{0,3}\s+\p{Lu}.*|\p{Lu}.*\s\d{1,4}[\w/. -]*)$/u.test(s) && !ws.some(w => /^(?:moving|since|may|june|july|policy)$/i.test(w)));
+    const typed = ws.some(w => STREET.test(w)), own = ws.filter(w => !TOO_WIDE.test(bare(w)));
+    if (!/(?<!\d)\d{1,5}(?!\d)/.test(s) || UNIT.test(s) || !own.some(w => w.length >= 3 && (typed || /^\p{Lu}/u.test(w))) || (ws.length === 1 && /^\d{4,}/.test(s))) return false;
+    return (typed && (own.length > 1 || own.some(w => w.length > 5) || /\d(?:st|nd|rd|th)\b/i.test(s))) || (!street && /^(?:\d{1,5}\S{0,3}\s+\p{Lu}.*|\p{Lu}.*\s\d{1,4}[\w/. -]*)$/u.test(s) && !ws.some(w => /^(?:moving|since|may|june|july|policy)$/i.test(w)));
   });
   return ok ? o : null;
 }
@@ -97,12 +101,12 @@ function schoolIn(object: string, say: boolean): string | null {
   const o = (object.split(/[,(;]/)[0] ?? '').trim(), ws = words(o), named = SCHOOL_WORD.test(o);
   if (!ws.length || ws.length > 7 || !ws.some(w => /^\p{Lu}/u.test(w)) || (say && !named)) return null;
   if (!named && ws.some(w => NOT_PART.has(bare(w)))) return null;
-  return ws.some(w => /^\p{Lu}/u.test(w) && !NOT_PART.has(bare(w)) && !/^(?:volksschule|grundschule|kindergarten|schule|gymnasium|kita|ecole|lycee|college|creche|nursery|daycare)$/.test(bare(w))) ? o : null;
+  return ws.some(w => /^\p{Lu}/u.test(w) && !NOT_PART.has(bare(w)) && !TOO_WIDE.test(bare(w)) && !/^(?:volksschule|grundschule|kindergarten|schule|gymnasium|kita|ecole|lycee|college|creche|nursery|daycare|primary|elementary|high|middle|secondary|school|academy|preschool|university|universitat|universite)$/.test(bare(w))) ? o : null;
 }
 
 /** The owner's names, first name first: "Dr Anna van der Berg", "Morvanec, Anna". */
 function ownerNames(owner: string): string[] {
-  const plain = owner.replace(/\([^)]*\)/g, ' '), [a, b] = plain.split(',');
+  const plain = (owner.replace(/\([^)]*\)/g, ' ').split(/\s[-–|]\s|\s(?:and|und|et|&)\s/)[0] ?? ''), [a, b] = plain.split(',');
   const ordered = b && words(b).some(w => !TITLES.test(bare(w))) ? `${b} ${a}` : a ?? '';
   return words(ordered).filter(w => !TITLES.test(bare(w)));
 }
@@ -143,7 +147,7 @@ export function privateValueProblem(kind: string, value: string): string | null 
   if (!(PRIVATE_KINDS as readonly string[]).includes(kind)) return 'Choose what kind of value it is.';
   const v = value.trim();
   if (v.length > 200) return 'Keep it under 200 characters.';
-  if (!/[\p{L}\d]/u.test(v.replace(/[\p{Default_Ignorable_Code_Point}\u2800]/gu, ''))) return 'Write the value to keep private.';
+  if (!/[\p{L}\d]/u.test(v.normalize('NFKD').replace(/[\p{Default_Ignorable_Code_Point}\p{M}\u2800\u037A]/gu, ''))) return 'Write the value to keep private.';
   if (kind === 'phone' && (v.match(/\d/g) ?? []).length < 5) return 'A phone number needs at least 5 digits.';
   if (kind === 'email' && !/^\S+@\S+\.\S+$/.test(v)) return 'An e-mail address looks like name@example.org.';
   return null;

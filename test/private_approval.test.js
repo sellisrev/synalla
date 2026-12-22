@@ -108,6 +108,8 @@ test('the same draft twice is one question to the owner', () => {
   assert.equal(a.held().length, 1);
   for (const at of [1, 2]) refused(() => a.ask(rumor(JSON.stringify({ topic: 'zieglergasse 41', at })), to, 's'));
   assert.equal(a.held().length, 2);
+  for (const c of ['{"topic":"zieglergasse 41","at":"morvanec"}', '{"topic":"x","topic":"zieglergasse 41","at":3}']) refused(() => a.ask(rumor(c), to, 's'));
+  assert.equal(a.held().length, 4, 'another text is another card');
 });
 
 test('twenty open drafts are the limit, so wrong guesses are not free either', () => {

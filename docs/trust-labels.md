@@ -75,10 +75,10 @@ the encrypted store (`packages/memory/src/private_values.ts`); no tool offered t
 1. When a draft is prepared, before the owner sees any question about it.
 2. When a standing rule would answer: a rule never covers a private value, even in an entry the owner wrote.
 3. When an approved message is released, in case a value was marked since; it then goes back to the owner.
-4. In `deliver()`, the only place that seals a message, and again before the first publication of a message that had to
-   wait for the recipient's inbox.
+4. In `deliver()`, the only place that seals a message, and again before every try until a relay has taken
+   the message.
 
-If the list can't be read, nothing with text is sent.
+If the list can't be read, nothing with text is sent; what the owner already approved waits.
 
 **When the owner wants to send it.** The message is held. The agent is told the kind ("home address") and that only the
 owner can allow it; it gets no token. The owner's screen gets a card with the exact message, the recipients and the

@@ -76,8 +76,8 @@ export interface DraftRefused { refused: true; kinds: FoundKind[]; message: stri
 export interface DraftReady { refused?: undefined; token: string; id: string; to: string[]; summary: string }
 
 interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; relays: string[]; first: number; last: number; attempts: number; until: number;
-  /** The message itself, until it has left for the first time: it is checked for private values again before that. */
-  unsent?: { rumor: Rumor; allowed: FoundKind[] } }
+  /** The message itself, until a relay has taken it: it is checked for private values again before every try. */
+  unsent?: { rumor: Rumor; allowed: FoundKind[]; logged: boolean } }
 interface State {
   version: 1;
   sk: string;
@@ -299,47 +299,66 @@ export class Member {
 
   /** Run `f`; the owner's screen gets every card that is new after it. */
   private withCards<T>(f: () => T): T {
-    const before = new Set(this.held().map(c => c.token));
-    try { return f(); } finally { for (const c of this.held()) if (!before.has(c.token)) this.showHeld(c.token); }
+    const before = new Set(this.approvals.heldTokens());
+    try { return f(); } finally { for (const t of this.approvals.heldTokens()) if (!before.has(t)) this.showHeld(t); }
   }
 
-  /** The last check before the network. True: stop. A private value found here puts the message back to the owner. */
-  private stopped(to: string, rumor: Rumor, allowed: readonly FoundKind[]): boolean {
+  /**
+   * The last check before the network. 'held': a private value was found, and the message is back with the owner on one
+   * card for all of `to`. 'unreadable': the list can't be read now, so the message has to wait.
+   */
+  private stopped(to: string[], rumor: Rumor, allowed: readonly FoundKind[]): 'held' | 'unreadable' | null {
     let kinds: FoundKind[];
-    try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return true; }
-    if (kinds.every(k => allowed.includes(k))) return false;
+    try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return 'unreadable'; }
+    if (kinds.every(k => allowed.includes(k))) return null;
     this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds });
-    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'rule'));
+    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'stopped'));
     this.save();
-    return true;
+    return 'held';
   }
 
   /** `allowed`: the kinds of private value the owner allowed in this exact message. Anything else found here stops it. */
   private async deliver(to: string, given: Rumor, track: boolean, allowed: readonly FoundKind[] = []): Promise<boolean> {
+    return await this.tryDeliver([to], given, track, allowed) === 'sent';
+  }
+
+  /** Deliver to the first of `to`. If a private value is found, the card covers all of them. */
+  private async tryDeliver([to, ...others]: string[], given: Rumor, track: boolean, allowed: readonly FoundKind[]): Promise<'sent' | 'not sent' | 'held'> {
+    if (to === undefined) return 'not sent';
     // Only the six fields the fingerprint covers are sealed, whatever else the object carries.
     const rumor: Rumor = { id: given.id, pubkey: given.pubkey, created_at: given.created_at, kind: given.kind, tags: given.tags, content: given.content };
-    if (this.stopped(to, rumor, allowed)) return false;
+    let stop = this.stopped([to, ...others], rumor, allowed);
+    if (stop === 'held') return 'held';
     const now = nowSeconds();
-    const inbox = await this.inboxOf(to);
-    if (this.stopped(to, rumor, allowed)) return false; // the owner may have marked a value during the lookup
-    const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
-    // The outgoing log can be read by an agent on this computer, so a value the owner allowed in one message is not copied there.
-    this.sent(allowed.length ? { to, kind: rumor.kind, id: rumor.id, private: allowed, content: '(not logged: private values the owner allowed)' }
-      : { to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
+    const inbox = stop ? [] : await this.inboxOf(to);
+    if (!stop) stop = this.stopped([to, ...others], rumor, allowed); // the owner may have marked a value during the lookup
+    if (stop === 'held') return 'held';
+    const relays = stop ? [] : deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
+    if (!stop) this.logSent(to, rumor, allowed);
     const wrap = giftWrap(rumor, this.st.sk, to, { now, expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds : undefined });
     const key = `${rumor.id}:${to}`;
-    // A tracked message with no inbox list yet stays pending: the lookup is retried with every resend (E).
-    if (track) this.st.pending[key] = { id: rumor.id, to, kind: rumor.kind, wrap, relays, first: now, last: now, attempts: 1, until: now + this.cfg.windowSeconds, ...(relays.length ? {} : { unsent: { rumor, allowed: [...allowed] } }) };
+    // A tracked message with no inbox list yet, or that can't be checked now, stays pending: retried with every resend (E).
+    const unsent = { rumor, allowed: [...allowed], logged: !stop };
+    if (track) this.st.pending[key] = { id: rumor.id, to, kind: rumor.kind, wrap, relays, first: now, last: now, attempts: 1, until: now + this.cfg.windowSeconds, unsent };
     this.save();
+    if (stop) return 'not sent';
     if (!relays.length) {
       this.log({ ev: track ? 'no_inbox_yet' : 'ack_not_sent', to, kind: rumor.kind, id: rumor.id, why: 'no inbox list found' });
-      return false;
+      return 'not sent';
     }
     const res = await this.pool.publish(wrap, relays);
     for (const r of res) (r.ok ? this.failing.delete(r.relay) : this.failing.add(r.relay));
     const ok = res.filter(r => r.ok).length;
     this.log({ ev: 'sent', to, kind: rumor.kind, id: rumor.id, wrap: wrap.id, ok, of: res.length, why: res.filter(r => !r.ok).map(r => r.message) });
-    return ok > 0;
+    const p = this.st.pending[key];
+    if (ok && p) { delete p.unsent; this.save(); }
+    return ok ? 'sent' : 'not sent';
+  }
+
+  /** The outgoing log can be read by an agent on this computer, so a value the owner allowed in one message is not copied there. */
+  private logSent(to: string, rumor: Rumor, allowed: readonly FoundKind[]) {
+    this.sent(allowed.length ? { to, kind: rumor.kind, id: rumor.id, private: allowed, content: '(not logged: private values the owner allowed)' }
+      : { to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
   }
 
   private retrying = false;
@@ -353,6 +372,7 @@ export class Member {
   private async retryOnce(): Promise<void> {
     const now = nowSeconds();
     for (const [key, p] of Object.entries(this.st.pending)) {
+      if (this.st.pending[key] !== p) continue; // acked, or stopped with another recipient's copy, meanwhile
       if (now > p.until) {
         delete this.st.pending[key];
         this.st.failed[key] = { to: p.to, kind: p.kind, first: p.first, reason: `no ack within the window (${p.attempts} attempts)` };
@@ -365,10 +385,16 @@ export class Member {
       const fresh = await this.inboxOf(p.to);
       const relays = deliveryPlan({ relays: fresh.length ? fresh : p.relays }, { copies: 3, failing: [...this.failing] });
       if (!relays.length) { this.log({ ev: 'no_inbox_yet', to: p.to, id: p.id, attempt: p.attempts }); continue; }
-      if (p.unsent && this.stopped(p.to, p.unsent.rumor, p.unsent.allowed)) { delete this.st.pending[key]; continue; }
-      delete p.unsent;
+      if (p.unsent) {
+        const same = Object.entries(this.st.pending).filter(([, q]) => q.id === p.id && q.unsent);
+        const stop = this.stopped(same.map(([, q]) => q.to), p.unsent.rumor, p.unsent.allowed);
+        if (stop === 'held') { for (const [k] of same) delete this.st.pending[k]; continue; }
+        if (stop) continue;
+        if (!p.unsent.logged) { this.logSent(p.to, p.unsent.rumor, p.unsent.allowed); p.unsent.logged = true; }
+      }
       p.relays = relays;
       const res = await this.pool.publish(p.wrap, relays);
+      if (res.some(r => r.ok)) delete p.unsent;
       this.log({ ev: 'resent', to: p.to, id: p.id, attempt: p.attempts, ok: res.filter(r => r.ok).length });
     }
     this.save();
@@ -566,7 +592,7 @@ export class Member {
       this.log({ ev: 'ask_sent', id: rumor.id, to: to.length });
     }
     this.save();
-    for (const p of to) await this.deliver(p, rumor, true, allowed);
+    for (let i = 0; i < to.length; i++) if (await this.tryDeliver(to.slice(i), rumor, true, allowed ?? []) === 'held') break; // the card covers the rest
     return rumor.id;
   }
 

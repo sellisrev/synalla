@@ -118,8 +118,8 @@ test('shapes: secrets and ID numbers by the memory\'s own detectors; ids and ref
 test('shapes: everyday sentences about keys, pins and references are not secrets; a password given as one is', () => {
   for (const t of ['The key is under pot 3b', 'La clé est sous le pot n°3b', 'une clé de 13mm', 'The pin from 1985', 'pin: 1070 Wien', 'Mein Passwort muss 12-stellig sein', 'Zoom https://zoom.example/j/84123?pwd=Qk1xZz09abcd',
     'Rechnung 123/4567/8901', 'Tracking 4532 0151 1283 0366', 'Communication : +++064/0005/00031+++', 'cookie: choc-chip2']) assert.deepEqual(shapes(t), [], t);
-  for (const t of ['PIN is 4711', 'Kennwort: Sommer27', 'Passwort lautet Sommer-27', 'sk-ant-api03-abcdefghijklmnopqrstuv12', 'mot de passe : Lilas2027!']) assert.deepEqual(shapes(t), ['secret'], t);
-  for (const t of ['Steuernummer 123/456/78901', 'My card 4532 0151 1283 0366']) assert.deepEqual(shapes(t), ['id-number'], t);
+  for (const t of ['PIN is 4711', 'Kennwort: Sommer27', 'Passwort lautet Sommer-27', 'sk-ant-api03-abcdefghijklmnopqrstuv12', 'mot de passe : Lilas2027!', 'PIN: 4711 Bitte nicht weitergeben', 'pw: Kx7mmw2Qp', 'password (Kx7mmw2Qp)', 'password was Kx7mmw2Qp']) assert.deepEqual(shapes(t), ['secret'], t);
+  for (const t of ['Steuernummer 123/456/78901', 'My card 4532 0151 1283 0366', 'Refund to card 4532 0151 1283 0366', 'my card for the order: 4532 0151 1283 0366']) assert.deepEqual(shapes(t), ['id-number'], t);
 });
 
 test('the log says the same whatever the draft holds, so reading it teaches an agent nothing about a guess', () => {
@@ -156,6 +156,30 @@ test('a value marked after the owner\'s yes: the message comes back as a new car
 test('a list that comes back empty-handed (no array) stops messages instead of letting them through', () => {
   const { m } = mk({ privateValues: () => undefined }); contact(m);
   assert.equal(m.prepareAsk({ type: 'help', topic: 'bike-repair', tags: [] }).refused, true); m.pool.close();
+});
+
+test('a message no relay has taken yet is checked again before the next try', async () => {
+  let list = [], published = 0; const { m, cards } = mk({ privateValues: () => list }); contact(m);
+  m.inboxOf = async () => ['wss://127.0.0.1:1']; m.pool.publish = async () => { published++; return [{ ok: false, relay: 'r', message: '' }]; };
+  const { token } = m.prepareAsk({ type: 'help', topic: 'volksschule-kenyongasse', tags: [] }); m.approve(token, true); await m.sendApproved(token);
+  assert.equal(published, 1); list = PRIVATE; for (const p of Object.values(m.st.pending)) p.last = 0;
+  await m.retryPending();
+  assert.equal(published, 1); assert.equal(cards.length, 1); assert.equal(Object.keys(m.st.pending).length, 0); m.pool.close();
+});
+
+test('an approved message is not lost: the rest of the recipients share one card, and an unreadable list only delays it', async () => {
+  let list = [], broken = false, published = 0; const { m, cards, sent } = mk({ privateValues: () => { if (broken) throw new Error('x'); return list; } });
+  for (let i = 0; i < 18; i++) contact(m);
+  m.inboxOf = async () => ['wss://127.0.0.1:1']; m.pool.publish = async () => { published++; list = PRIVATE; return [{ ok: true, relay: 'r', message: '' }]; };
+  const one = m.prepareAsk({ type: 'help', topic: 'volksschule-kenyongasse', tags: [] }); m.approve(one.token, true); await m.sendApproved(one.token);
+  assert.equal(published, 1); assert.equal(cards.length, 1); assert.equal(cards[0].to.length, 17);
+  m.allowPrivate(cards[0].token, true); await m.sendApproved(cards[0].token); assert.equal(published, 18);
+  const two = m.prepareAsk({ type: 'help', topic: 'bike-repair', tags: [] }); m.approve(two.token, true); const n = sent().length;
+  m.inboxOf = async () => { broken = true; return ['wss://127.0.0.1:1']; }; await m.sendApproved(two.token);
+  assert.equal(published, 18); assert.equal(sent().length, n, 'not logged as sent');
+  assert.equal(Object.values(m.st.pending).filter(p => p.unsent).length, 18);
+  broken = false; m.inboxOf = async () => ['wss://127.0.0.1:1']; for (const p of Object.values(m.st.pending)) p.last = p.unsent ? 0 : p.last;
+  await m.retryPending(); assert.equal(published, 36); assert.equal(sent().length, n + 18); m.pool.close();
 });
 
 test('the member sends to the network in the places listed here only: a new one must go through deliver()', () => {
