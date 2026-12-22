@@ -100,3 +100,48 @@ test('one recipient whose lookup fails doesn\'t stop the others, and is tried ag
   broken = false; for (const p of Object.values(m.st.pending)) if (p.to === first) p.last = 0;
   await m.retryPending(); assert.equal(out.length, 2); m.pool.close();
 });
+
+// ---- stopping, and one folder opened twice ----
+
+test('stop() ends a waiting delivery: nothing is published or written after it, and the next start sends the message', async () => {
+  const { m, dir, out } = mk(), a = peer(), one = approved(m, a.pk), two = approved(m, a.pk, note(m, 'two'));
+  const d = defer(); m.inboxOf = async () => { await d.wait; return ['wss://relay.example']; };
+  const waiting = m.sendApproved(one.token); m.stop();
+  const b = mk({ dir }); await b.m.sendApproved(two.token);
+  const state = readFileSync(join(dir, 'state.json'), 'utf8');
+  d.go(); await waiting;
+  assert.equal(out.length, 0); assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), state);
+  due(b.m); await b.m.retryPending(); assert.equal(new Set(b.out.map(w => w.id)).size, 2);
+  b.m.stop(); b.m.stop();
+  const c = mk({ dir }); assert.equal(await c.m.sendApproved(two.token), null); assert.equal(await c.m.sendApproved(one.token), null);
+  await assert.rejects(m.send(a.pk, one.r), /stopped/); assert.throws(() => m.setContacts([a.pk]), /stopped/);
+  c.m.pool.close();
+});
+
+test('stop() while a message is with the relays: the next start publishes the same wrap, never another', async () => {
+  const { m, dir } = mk(), a = peer(), { token } = approved(m, a.pk), d = defer(), first = [];
+  m.pool.publish = async (w, relays, mayLeave) => { assert.ok(mayLeave()); first.push(w.id); await d.wait; return [{ relay: relays[0], ok: true, message: '' }]; };
+  const sending = m.sendApproved(token); while (!first.length) await new Promise(r => setTimeout(r, 1));
+  m.stop(); const b = mk({ dir }); d.go(); await sending;
+  due(b.m); await b.m.retryPending();
+  assert.deepEqual(b.out.map(w => w.id), first); b.m.pool.close();
+});
+
+test('opening the folder again ends the older Member: it can neither send nor save, its approvals are the new one\'s', async () => {
+  const { m, dir, out, events } = mk(), a = peer(), { token } = approved(m, a.pk);
+  const d = defer(); m.inboxOf = async () => { await d.wait; return ['wss://relay.example']; };
+  const waiting = m.sendApproved(token), later = approved(m, a.pk, note(m, 'later'));
+  const b = mk({ dir }); d.go(); await waiting;
+  await assert.rejects(m.sendApproved(later.token), /opened again/); m.stop();
+  assert.equal(out.length, 0); assert.ok(events().some(e => e.ev === 'replaced'));
+  assert.ok(await b.m.sendApproved(later.token)); due(b.m); await b.m.retryPending();
+  assert.equal(new Set(b.out.map(w => w.id)).size, 2);
+  b.m.pool.close();
+});
+
+test('a folder opened again while the older Member writes: that save does not count, so nothing of it is sent', async () => {
+  const { m, dir, out } = mk(), a = peer(), { token, r } = approved(m, a.pk); let b;
+  m.approvals.saved = (f => () => { const s = f(); b ??= mk({ dir }); return s; })(m.approvals.saved.bind(m.approvals));
+  await assert.rejects(m.send(a.pk, r), /opened again/);
+  assert.equal(out.length, 0); assert.ok(await b.m.sendApproved(token)); assert.equal(b.out.length, 1); b.m.pool.close();
+});

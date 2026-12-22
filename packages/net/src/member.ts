@@ -14,10 +14,10 @@
 //     when a draft is prepared, when a standing rule answers, and again in deliver(), the only place that seals.
 // Decisions about wants, which entries to offer and what the owner sees are made by the caller (`hooks`).
 
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, appendFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { generateSecretKey, getPublicKey, nowSeconds, type NostrEvent } from '../../../src/event.ts';
+import { generateSecretKey, getPublicKey, nowSeconds, randomHex, type NostrEvent } from '../../../src/event.ts';
 import { giftWrap, unwrap, makeRumor, type Rumor } from '../../../src/seal.ts';
 import { KIND } from '../../../src/kinds.ts';
 import { createInboxList, readInboxList, deliveryPlan, INBOX_LIST_KIND } from '../../../src/inbox.ts';
@@ -127,6 +127,10 @@ export class Member {
   approvals: Approvals;
   /** Standing rules for sends that need no per-message yes. Everything else needs the owner's approval. */
   rules: SendRule[];
+  /** Set by stop(), or when a newer Member has opened the folder: from then on this one writes and sends nothing. */
+  private closed = false;
+  /** Written to the folder when this Member opens it. */
+  private readonly claim = randomHex(16);
   static readonly ASKS_PER_SENDER_PER_DAY = 20;
   static readonly VOUCHES_PER_AUTHOR = 500;
 
@@ -135,6 +139,8 @@ export class Member {
     const given = Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) as MemberConfig;
     this.cfg = { windowSeconds: 48 * 3600, retrySeconds: 600, replayTtlSeconds: 10 * 86400, wrapExpirySeconds: 0, allowPrivateRelays: false, ...given };
     mkdirSync(cfg.dir, { recursive: true });
+    writeFileSync(this.claimPath(), this.claim); // before reading, so that an older Member can't save after we read
+    for (const f of readdirSync(cfg.dir)) if (/^state\.json\..*tmp$/.test(f)) rmSync(join(cfg.dir, f), { force: true }); // writes that were never finished
     this.st = this.load();
     this.pubkey = getPublicKey(this.st.sk);
     this.hooks = hooks;
@@ -164,6 +170,29 @@ export class Member {
 
   private statePath() { return join(this.cfg.dir, 'state.json'); }
 
+  // One folder, one open Member: two would send from two copies of the approvals. The newest wins, because its owner
+  // has just started it; an older one finds another claim before its next save or send and stops. Refusing the newest
+  // instead would need a lock, and one left behind by a crash would keep the home from starting.
+  private claimPath() { return join(this.cfg.dir, 'open.claim'); }
+
+  /** False once stopped or replaced. Throws if the folder can't be read just now. */
+  private current(): boolean {
+    if (this.closed) return false;
+    if (readFileSync(this.claimPath(), 'utf8') === this.claim) return true;
+    this.log({ ev: 'replaced', why: 'this folder was opened again by a newer process or object' });
+    this.close();
+    return false;
+  }
+
+  private mustBeCurrent() { if (!this.current()) throw new Error('this home was stopped, or its folder was opened again'); }
+
+  private close() {
+    this.closed = true;
+    for (const t of this.timers) clearInterval(t);
+    if (this.vouchTimer) clearTimeout(this.vouchTimer);
+    this.pool.close();
+  }
+
   private load(): State {
     if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; return st; }
     const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, lastWrapAt: 0, contacts: [], entries: [], myAsks: {} };
@@ -172,10 +201,13 @@ export class Member {
   }
 
   private writeState(st: State = this.st) {
+    this.mustBeCurrent();
     if (this.approvals) st.approvals = this.approvals.saved();
-    const tmp = this.statePath() + '.tmp';
+    const tmp = `${this.statePath()}.${this.claim.slice(0, 8)}.tmp`;
     writeFileSync(tmp, JSON.stringify(st), { flush: true });
+    this.mustBeCurrent();
     renameSync(tmp, this.statePath());
+    this.mustBeCurrent(); // replaced during the write: the newer Member may have read the state before it, so this save doesn't count
   }
 
   save() { this.writeState(); }
@@ -212,6 +244,7 @@ export class Member {
     const where = [...new Set([...this.cfg.discoveryRelays, ...this.cfg.inboxRelays])];
     const r = await this.pool.publish(list as NostrEvent, where);
     this.log({ ev: 'inbox_list_published', ok: r.filter(x => x.ok).length, of: r.length });
+    if (this.closed) return;
 
     // Vouches: only those that can change a tier for us (by us, our contacts, and the keys they vouched for: two hops,
     // the tier-B limit), not every vouch on the relay (review 8 Dec #5). The author list grows as vouches arrive.
@@ -225,15 +258,13 @@ export class Member {
     }, (e, relay) => { void this.onWrap(e, relay); });
 
     this.timers.push(setInterval(() => { void this.retryPending(); }, Math.max(5, Math.min(this.cfg.retrySeconds, 60)) * 1000));
-    this.timers.push(setInterval(() => this.prune(), 3600_000));
+    this.timers.push(setInterval(() => { try { this.prune(); } catch (err) { this.log({ ev: 'prune_error', err: String(err) }); } }, 3600_000));
     this.log({ ev: 'started', pubkey: this.pubkey, inbox: this.cfg.inboxRelays, pending: Object.keys(this.st.pending).length });
   }
 
   stop() {
-    for (const t of this.timers) clearInterval(t);
-    if (this.vouchTimer) clearTimeout(this.vouchTimer);
-    this.pool.close();
-    this.save();
+    if (this.closed) return;
+    try { if (this.current()) this.save(); } finally { this.close(); }
     this.log({ ev: 'stopped' });
   }
 
@@ -291,6 +322,7 @@ export class Member {
    * approved always is).
    */
   async send(to: string, rumor: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
+    this.mustBeCurrent();
     const giveBack = this.approvals.checkpoint();
     const p = this.withCards(() => permitSend(rumor, to, this.rules, this.approvals));
     if (!p.ok) {
@@ -352,12 +384,13 @@ export class Member {
     if (this.stopped([to], rumor, allowed)) return false;
     this.save();
     const inbox = await this.inboxOf(to);
+    if (!this.current()) return false;
     if (this.stopped([to], rumor, allowed)) return false; // the owner may have marked a value during the lookup
     this.logSent(to, rumor, allowed);
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
     if (!relays.length) { this.log({ ev: 'ack_not_sent', to, kind: rumor.kind, id: rumor.id, why: 'no inbox list found' }); return false; }
     const wrap = this.seal(to, rumor);
-    return this.published('sent', { to, kind: rumor.kind, id: rumor.id, wrap: wrap.id }, await this.pool.publish(wrap, relays));
+    return this.published('sent', { to, kind: rumor.kind, id: rumor.id, wrap: wrap.id }, await this.pool.publish(wrap, relays, () => !this.closed));
   }
 
   private seal(to: string, rumor: Rumor): NostrEvent {
@@ -411,11 +444,11 @@ export class Member {
   /** Step 2 above: one try to publish a pending message. True if a relay took it. */
   private async tryOnce(key: string): Promise<boolean> {
     const p = this.st.pending[key];
-    if (!p) return false;
+    if (!p || this.closed) return false;
     p.last = nowSeconds(); p.attempts++;
-    const waiting = () => this.st.pending[key] === p; // not acked, taken back or held meanwhile
+    const waiting = () => !this.closed && this.st.pending[key] === p; // not acked, taken back or held meanwhile
     const inbox = await this.inboxOf(p.to);
-    if (!waiting()) return false;
+    if (!this.current() || !waiting()) return false;
     if (p.unsent) {
       const same = Object.values(this.st.pending).filter(q => q.id === p.id && q.unsent).map(q => q.to);
       if (this.stopped(same, p.unsent.rumor, p.unsent.allowed)) return false;
@@ -448,7 +481,7 @@ export class Member {
   private retrying = false;
 
   async retryPending(): Promise<void> {
-    if (this.retrying) return;
+    if (this.retrying || this.closed) return;
     this.retrying = true;
     try { await this.retryOnce(); } catch (err) { this.log({ ev: 'retry_error', err: String(err) }); } finally { this.retrying = false; }
   }
@@ -456,12 +489,13 @@ export class Member {
   private async retryOnce(): Promise<void> {
     const now = nowSeconds();
     for (const [key, p] of Object.entries(this.st.pending)) {
+      if (this.closed) return;
       if (this.st.pending[key] !== p) continue; // acked, taken back, or held with another recipient's copy, meanwhile
       if (now > p.until) { delete this.st.pending[key]; this.fail(p, 'no ack in window'); continue; }
       if (now - p.last < this.cfg.retrySeconds) continue;
       try { await this.tryOnce(key); } catch (err) { this.log({ ev: 'retry_error', id: p.id, err: String(err) }); }
     }
-    this.save();
+    if (!this.closed) this.save();
   }
 
   // ---- receiving ---------------------------------------------------------------------------
@@ -489,7 +523,7 @@ export class Member {
 
   private async handleWrap(e: NostrEvent, relay: string): Promise<void> {
     const now = nowSeconds();
-    if (typeof e?.id !== 'string' || this.junkWraps.has(e.id)) return;
+    if (this.closed || typeof e?.id !== 'string' || this.junkWraps.has(e.id)) return;
     if (this.st.seenWraps[e.id] !== undefined) {
       // The same wrap again: an echo from another relay or a republish because our ack was lost.
       const w = this.st.wrapInner[e.id];
@@ -650,6 +684,7 @@ export class Member {
    * way; throws if it could not be saved, and then the approval is still good.
    */
   async sendApproved(token: string): Promise<string | null> {
+    this.mustBeCurrent();
     const giveBack = this.approvals.checkpoint();
     const out = this.withCards(() => this.approvals.release(token));
     if (!out) { this.log({ ev: 'send_refused', token, why: 'not approved, used, expired, changed, or holds a private value' }); this.save(); return null; }
