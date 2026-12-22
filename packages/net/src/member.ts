@@ -16,8 +16,9 @@
 
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, appendFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomInt } from 'node:crypto';
 
-import { generateSecretKey, getPublicKey, nowSeconds, randomHex, type NostrEvent } from '../../../src/event.ts';
+import { generateSecretKey, getPublicKey, nowSeconds, randomHex, verifyEvent, type NostrEvent } from '../../../src/event.ts';
 import { giftWrap, unwrap, makeRumor, type Rumor } from '../../../src/seal.ts';
 import { KIND } from '../../../src/kinds.ts';
 import { createInboxList, readInboxList, deliveryPlan, INBOX_LIST_KIND } from '../../../src/inbox.ts';
@@ -91,8 +92,8 @@ interface State {
   version: 1;
   sk: string;
   seenWraps: Record<string, number>;
-  /** wrap id -> inner id and sender, for re-acking a republished wrap. Pruned with seenWraps. */
-  wrapInner: Record<string, { inner: string; sender: string; kind: number; lastAck: number }>;
+  /** wrap id -> inner id and sender, for re-acking a republished wrap. Pruned with seenWraps. `refused`: from someone not trusted then. */
+  wrapInner: Record<string, { inner: string; sender: string; kind: number; lastAck: number; refused?: true }>;
   /** Inner ids we accepted and acked, with the sender and re-ack count (only these may ever be re-acked). */
   acked: Record<string, { sender: string; first: number; lastAck: number; reacks: number; sent: number }>;
   seenInner: Record<string, number>;
@@ -104,7 +105,8 @@ interface State {
   aside?: Record<string, Pending>;
   /** `handed`: whether a relay got it. */
   failed: Record<string, { to: string; kind: number; first: number; reason: string; handed?: 'no' | 'maybe' | 'yes' }>;
-  lastWrapAt: number;
+  /** Inbox relay -> all mail that had reached it by this time was read. */
+  mailReadTo: Record<string, number>;
   contacts: string[];
   entries: Entry[];
   myAsks: Record<string, Ask & { to: string[] }>;
@@ -127,6 +129,15 @@ export class Member {
   /** Wraps we could not open: remembered in memory only, so junk costs no disk writes (review 8 Dec #6). */
   junkWraps = new Set<string>();
   vouchSub = '';
+  /**
+   * False from start() until a relay has given us the vouches, which are not kept on disk. Until then only contacts can
+   * be told from strangers, so mail from anyone else waits: refusing it is final.
+   */
+  private vouchesKnown = true;
+  private waitingMail = new Map<string, { e: NostrEvent; relay: string }>();
+  /** Reading each inbox relay's stored mail, begun anew at every connection. `missed`: some of it could not wait here and must be read again. */
+  private catchUp = new Map<string, { at: number; since: number; n: number; oldest: number; reading: boolean; missed: boolean; done: boolean }>();
+  private pauses = new Set<ReturnType<typeof setTimeout>>();
   vouchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Asks received per sender in the last 24 h (review 8 Dec #13). */
   askTimes = new Map<string, number[]>();
@@ -146,6 +157,7 @@ export class Member {
   private readonly claim = randomHex(16);
   static readonly ASKS_PER_SENDER_PER_DAY = 20;
   static readonly VOUCHES_PER_AUTHOR = 500;
+  static readonly MAX_WAITING_MAIL = 1000;
   /** Acks that ever leave for one message, whoever asks for them: the first and three more. */
   static readonly ACKS_PER_MESSAGE = 4;
 
@@ -219,12 +231,17 @@ export class Member {
     this.closed = true;
     for (const t of this.timers) clearInterval(t);
     if (this.vouchTimer) clearTimeout(this.vouchTimer);
+    for (const t of this.pauses) clearTimeout(t);
     this.pool.close();
   }
 
   private load(): State {
-    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; for (const a of Object.values(st.acked)) a.sent ??= 1 + a.reacks; return st; }
-    const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, lastWrapAt: 0, contacts: [], entries: [], myAsks: {} };
+    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; for (const a of Object.values(st.acked)) a.sent ??= 1 + a.reacks;
+      const { lastWrapAt } = st as { lastWrapAt?: number }; // one time for all relays, in states written before mailReadTo
+      st.mailReadTo ??= lastWrapAt ? Object.fromEntries(this.cfg.inboxRelays.map(r => [r, lastWrapAt])) : {};
+      delete (st as { lastWrapAt?: number }).lastWrapAt;
+      return st; }
+    const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, mailReadTo: {}, contacts: [], entries: [], myAsks: {} };
     this.writeState(st);
     return st;
   }
@@ -286,13 +303,25 @@ export class Member {
     // Vouches: only those that can change a tier for us (by us, our contacts, and the keys they vouched for: two hops,
     // the tier-B limit), not every vouch on the relay (review 8 Dec #5). The author list grows as vouches arrive.
     this.vouchSub = this.pool.subscribe(this.cfg.discoveryRelays, () => [{ kinds: [KIND.VOUCH, KIND.UNVOUCH], authors: this.vouchAuthors() }], e => this.addVouch(e));
+    this.vouchesKnown = !this.cfg.discoveryRelays.length;
+    const vouches = this.vouchesKnown ? Promise.resolve() : this.learnVouches();
 
     // Mail: wraps addressed to us. Wraps are backdated up to 2 days and a retry republishes the same wrap for up to
-    // the window, so look back that far past the last one seen (review 8 Dec #8).
-    this.pool.subscribe(this.cfg.inboxRelays, () => {
-      const since = this.st.lastWrapAt ? this.st.lastWrapAt - 2 * 86400 - this.cfg.windowSeconds - 600 : nowSeconds() - this.cfg.replayTtlSeconds;
-      return [{ kinds: [1059], '#p': [this.pubkey], since }];
-    }, (e, relay) => { void this.onWrap(e, relay); });
+    // the window, so look back that far past the time up to which this relay's mail was read (review 8 Dec #8).
+    for (const r of Object.keys(this.st.mailReadTo)) if (!this.cfg.inboxRelays.includes(r)) delete this.st.mailReadTo[r];
+    this.pool.subscribe(this.cfg.inboxRelays, relay => {
+      const at = nowSeconds(), readTo = this.st.mailReadTo[relay];
+      const since = Math.max(at - this.cfg.replayTtlSeconds - 2 * 86400, readTo ? readTo - 2 * 86400 - this.cfg.windowSeconds - 600 : 0);
+      this.catchUp.set(relay, { at, since, n: 0, oldest: Infinity, reading: false, missed: false, done: false });
+      return [this.mailFilter(since)];
+    }, (e, relay) => {
+      const c = this.catchUp.get(relay);
+      if (c && Number.isSafeInteger(e.created_at)) {
+        if (c.done) this.mailRead(relay, Math.min(e.created_at, nowSeconds()));
+        else if (!c.reading) { c.n++; c.oldest = Math.min(c.oldest, e.created_at); }
+      }
+      void this.onWrap(e, relay);
+    }, relay => { void this.readOlderMail(relay, vouches).catch(err => this.log({ ev: 'catch_up_error', relay, err: String(err) })); });
 
     this.timers.push(setInterval(() => { void this.retryPending(); }, Math.max(5, Math.min(this.cfg.retrySeconds, 60)) * 1000));
     this.timers.push(setInterval(() => { try { this.prune(); } catch (err) { this.log({ ev: 'prune_error', err: String(err) }); } }, 3600_000));
@@ -303,6 +332,64 @@ export class Member {
     if (this.closed) return;
     try { if (this.current()) this.save(); } finally { this.close(); }
     this.log({ ev: 'stopped' });
+  }
+
+  private pause(seconds: number): Promise<void> {
+    return new Promise(res => { const t = setTimeout(() => { this.pauses.delete(t); res(); }, seconds * 1000); this.pauses.add(t); });
+  }
+
+  // ---- catching up on mail -----------------------------------------------------------------
+
+  private mailFilter(since: number) { return { kinds: [1059], '#p': [this.pubkey], since }; }
+
+  /** Saved with the next save: an older time only means reading more again. */
+  private mailRead(relay: string, to: number) { this.st.mailReadTo[relay] = Math.max(this.st.mailReadTo[relay] ?? 0, to); }
+
+  /**
+   * After a relay's first answer: read what it left out, then note how far its mail was read. The note comes only when
+   * nothing is missing, so a crash or a lost connection halfway means reading that part again, not losing it.
+   */
+  private async readOlderMail(relay: string, vouches: Promise<void>): Promise<void> {
+    const c = this.catchUp.get(relay);
+    if (!c || c.reading) return;
+    c.reading = true;
+    const goOn = () => !this.closed && this.catchUp.get(relay) === c;
+    const read = async (until: number | null) => {
+      while (until !== null && goOn()) {
+        until = await this.pool.readBack(relay, this.mailFilter(c.since), e => this.onWrap(e, relay), { until, goOn });
+        if (until !== null && goOn()) { this.log({ ev: 'catch_up_waits', relay }); await this.pause(30); }
+      }
+    };
+    await read(c.n < RelayPool.SHORT_PAGE ? null : c.oldest);
+    await vouches;
+    if (c.missed) await read(Infinity);
+    if (!goOn()) return;
+    c.done = true;
+    this.mailRead(relay, c.at);
+    this.save();
+  }
+
+  /** Read the vouches, then handle the mail that had to wait for them. Goes on trying until a relay answers. */
+  private async learnVouches(): Promise<void> {
+    for (;;) {
+      const read = await Promise.all(this.cfg.discoveryRelays.map(r => this.vouchesFrom(r)));
+      if (this.closed) return;
+      if (read.some(Boolean)) break;
+      this.log({ ev: 'vouches_unavailable', waiting: this.waitingMail.size });
+      await this.pause(10);
+    }
+    this.vouchesKnown = true;
+    for (const { e, relay } of this.waitingMail.values()) await this.onWrap(e, relay);
+    this.waitingMail.clear();
+  }
+
+  /** The vouches of our contacts, then those of whoever they vouched for. True if the relay gave all it has. */
+  private async vouchesFrom(relay: string): Promise<boolean> {
+    for (;;) {
+      const authors = this.vouchAuthors();
+      if (await this.pool.readBack(relay, { kinds: [KIND.VOUCH, KIND.UNVOUCH], authors }, e => this.addVouch(e), { goOn: () => !this.closed }) !== null) return false;
+      if (this.vouchAuthors().length <= authors.length) return true;
+    }
   }
 
   // ---- vouches -----------------------------------------------------------------------------
@@ -336,6 +423,8 @@ export class Member {
     this.addVouch(v);
     return this.pool.publish(v, this.cfg.discoveryRelays);
   }
+
+  private trusted(sender: string): boolean { const { tier } = this.tierOf(sender); return tier === 'A' || tier === 'B'; }
 
   tierOf(sender: string): { tier: Tier; reasons: string[] } {
     const t = admissionTier({ owner: this.pubkey, contacts: this.st.contacts, graph: this.graph, sender });
@@ -440,7 +529,9 @@ export class Member {
 
   private seal(to: string, rumor: Rumor): NostrEvent {
     const now = nowSeconds();
-    return giftWrap(rumor, this.st.sk, to, { now, expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds : undefined });
+    return giftWrap(rumor, this.st.sk, to, { now,
+      // Up to 2 days longer, at random: the date is public, and an exact one would tell when the message was sent.
+      expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds + randomInt(2 * 86400) : undefined });
   }
 
   /** Log the relays' verdicts and remember which relays fail. True if one took the message. */
@@ -588,19 +679,23 @@ export class Member {
     if (this.st.seenWraps[e.id] !== undefined) {
       // The same wrap again: an echo from another relay or a republish because our ack was lost.
       const w = this.st.wrapInner[e.id];
-      if (w) await this.maybeReack(w.inner, w.sender, now);
-      return;
+      if (w?.refused && this.trusted(w.sender)) { delete this.st.seenWraps[e.id]; delete this.st.seenInner[w.inner]; } // vouched for since: handled as new
+      else { if (w) await this.maybeReack(w.inner, w.sender, now); return; }
     }
     let opened: ReturnType<typeof unwrap>;
     try { opened = unwrap(e, this.st.sk); } catch (err) {
       if (this.junkWraps.size >= 50_000) this.junkWraps.clear();
-      this.junkWraps.add(e.id);
+      if (verifyEvent(e)) this.junkWraps.add(e.id); // a damaged copy carries the same id as the real one, which may still come
       this.log({ ev: 'drop', relay, why: 'cannot open: ' + (err instanceof Error ? err.message : '?') });
+      return;
+    }
+    if (!this.vouchesKnown && opened.inner.kind !== KIND.ACK && !this.st.contacts.includes(opened.sender)) {
+      if (this.waitingMail.size < Member.MAX_WAITING_MAIL) this.waitingMail.set(e.id, { e, relay });
+      else if (!this.waitingMail.has(e.id)) { const c = this.catchUp.get(relay); if (c) c.missed = true; }
       return;
     }
     // Saved before anything else happens with it, so a failure further down is never re-processed after a restart.
     this.st.seenWraps[e.id] = now;
-    if (e.created_at > this.st.lastWrapAt) this.st.lastWrapAt = Math.min(e.created_at, now);
     this.save();
     const { sender, inner } = opened;
     const shapeOk = Number.isSafeInteger(inner.kind) && Number.isSafeInteger(inner.created_at) && typeof inner.content === 'string'
@@ -629,7 +724,7 @@ export class Member {
       if (d.action !== 'drop') await this.accept(inner.id, sender, now);
       return;
     }
-    if (tier !== 'A' && tier !== 'B') { this.log({ ev: 'refused', from: sender, id: inner.id, tier, why: reasons }); return; }
+    if (tier !== 'A' && tier !== 'B') { this.log({ ev: 'refused', from: sender, id: inner.id, tier, why: reasons }); this.st.wrapInner[e.id]!.refused = true; this.save(); return; }
     await this.accept(inner.id, sender, now);
 
     if (inner.kind === KIND.REQUEST) await this.onAskRumor(inner, sender, tier);
