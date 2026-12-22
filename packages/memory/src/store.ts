@@ -14,6 +14,7 @@
 
 import { createRequire } from 'node:module';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import type { PrivateChoices } from './private_values.ts';
 import { scrub } from './scrub.ts';
 import { speaksToAgent } from './speaks_to_agent.ts';
 import { pseudonymize, reveal, standIn, STAND_IN, type Vault } from './pseudonyms.ts';
@@ -820,6 +821,20 @@ export class MemoryStore {
     const id = `remember:${at.toISOString()}:profile-${lid}`, text = `Correction from the owner: ${c} (my memory had said: "${row.text}")`;
     this.addItem({ id, date: at.toISOString(), source: 'remember', title: 'Correction', chunks: [text], text });
     return true;
+  }
+
+  /** Facts that hold now, for the list of private values (private_values.ts): not replaced since, not merely considered. */
+  currentFacts(): Pick<Fact, 'subject' | 'predicate' | 'object'>[] {
+    return this.#db.prepare(`SELECT subject, predicate, object FROM facts WHERE superseded_on IS NULL AND (status IS NULL OR status = 'true') ORDER BY fid`).all() as Pick<Fact, 'subject' | 'predicate' | 'object'>[];
+  }
+
+  /** What the owner added to, or took off, the list of private values. Throws when it can't be read. */
+  privateChoices(): PrivateChoices {
+    const r = this.#db.prepare(`SELECT v FROM meta WHERE k = 'private_values'`).get() as { v: string } | undefined;
+    return r ? JSON.parse(r.v) as PrivateChoices : { added: [], off: [] };
+  }
+  setPrivateChoices(c: PrivateChoices): void {
+    this.#db.prepare(`INSERT INTO meta(k, v) VALUES ('private_values', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(c));
   }
 
   allowRecallUntil(until: number | null): void {

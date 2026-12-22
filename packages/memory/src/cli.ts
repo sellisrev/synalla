@@ -60,6 +60,7 @@ import { exportPlain } from './export.ts';
 import { httpChatModel, extractPending } from './facts.ts';
 import { connectAll, disconnectAll, type ConnectEnv } from './connect.ts';
 import { PROFILE_SCHEMA, scanProfile } from './profile.ts';
+import { privateList, setPrivate } from './private_values.ts';
 import { startProfilePage, type ProfileView } from './profile_page.ts';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -707,6 +708,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
           change: (lid, ch) => store.changeProfileLine(lid, ch, env.now()),
           recoveryCode: () => (c.recoverySavedAt || !backupKey ? null : toRecoveryCode(backupKey)),
           recoverySaved: () => { c.recoverySavedAt = env.now().toISOString(); save(env, c); },
+          privates: { list: () => privateList(store, c.owner ?? ''), set: (kind, value, on) => setPrivate(store, kind, value, on) },
           access: {
             agents: () => agentsForPage(env.home, c).map(id => ({ id, name: AGENT_NAMES[id] ?? id, access: accessOf(c, id) })),
             set: (id, a) => { c.agentAccess = { ...(c.agentAccess ?? {}), [id]: a }; save(env, c); },

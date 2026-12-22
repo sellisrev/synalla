@@ -10,6 +10,8 @@
 //   - answers an ask only from tier A (a contact, or vouched within the policy's hops), and only with stored
 //     entries, byte for byte (entries.ts answerAllowed);
 //   - persists everything it needs across restarts in its own folder (keys, seen ids, pending sends, graph).
+//   - sends no value the owner marked private (private_values.ts) unless the owner allowed that exact message: checked
+//     when a draft is prepared, when a standing rule answers, and again in deliver(), the only place that seals.
 // Decisions about wants, which entries to offer and what the owner sees are made by the caller (`hooks`).
 
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, appendFileSync } from 'node:fs';
@@ -23,7 +25,9 @@ import { VouchGraph, createVouch } from '../../../src/vouch.ts';
 import { admissionTier, type Tier } from '../../../src/trust.ts';
 import { Gate } from '../../../src/gate.ts';
 import { askRumor, answerRumor, answerAllowed, readAsk, readEntry, candidates, entryText, type Ask, type Entry } from '../../../src/entries.ts';
-import { Approvals, permitSend, type Approval, type SendRule } from '../../../src/approval.ts';
+import { Approvals, PrivateValueRefused, permitSend, type Approval, type HeldCard, type SendRule } from '../../../src/approval.ts';
+import { PrivateCheckUnavailable, privateCheck, type FoundKind, type PrivateValue } from '../../../src/private_values.ts';
+import { shapes } from './shapes.ts';
 
 /** Seconds a rule-sent message's created_at may differ from now (no free bits to hide data in). */
 const RULE_CLOCK_SLACK = 120;
@@ -56,9 +60,20 @@ export interface Hooks {
    * answer to a model must show the parcel (renderParcel), never the entry's text pasted into a prompt.
    */
   onAnswer?: (entry: Entry, from: string, askId: string, parcel: Parcel) => void | Promise<void>;
+  /**
+   * The values the owner marked private, read again for every message (packages/memory privateValues). Never written to
+   * the member's folder or logs. If it throws, nothing with text is sent.
+   */
+  privateValues?: () => readonly PrivateValue[];
+  /** A message was held because of a private value. For the owner's screen only: it holds the message and the token that allows it. */
+  onHeld?: (card: HeldCard) => void;
   /** Anything else worth showing (knock cards). */
   onOther?: (what: string, detail: Record<string, unknown>) => void;
 }
+
+/** What the caller of prepareAsk may show its agent when a draft is refused: the kinds and an explanation, no token. */
+export interface DraftRefused { refused: true; kinds: FoundKind[]; message: string }
+export interface DraftReady { refused?: undefined; token: string; id: string; to: string[]; summary: string }
 
 interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; relays: string[]; first: number; last: number; attempts: number; until: number }
 interface State {
@@ -120,7 +135,9 @@ export class Member {
     this.hooks = hooks;
     this.pool = new RelayPool({ log: l => this.log({ ...l }) });
     this.gate = new Gate({ owner: this.pubkey, contacts: this.st.contacts, graph: this.graph });
-    this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [] });
+    this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [],
+      check: privateCheck({ values: () => this.hooks.privateValues?.() ?? [], shapes }) });
+    if (!hooks.privateValues) this.log({ ev: 'private_values', connected: false });
     this.rules = [
       // An ack: empty, naming exactly one message this sender sent us and we accepted.
       { name: 'ack', allows: (r, to) => r.pubkey === this.pubkey && Math.abs(r.created_at - nowSeconds()) <= RULE_CLOCK_SLACK && r.kind === KIND.ACK && r.content === '' && r.tags.length === 1 && r.tags[0]!.length === 2
@@ -262,17 +279,34 @@ export class Member {
    */
   async send(to: string, rumor: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
     const p = permitSend(rumor, to, this.rules, this.approvals);
-    if (!p.ok) { this.log({ ev: 'send_refused', to, kind: rumor.kind, id: rumor.id, why: p.by }); this.save(); return false; }
-    return this.deliver(to, rumor, track);
+    if (!p.ok) {
+      this.log({ ev: 'send_refused', to, kind: rumor.kind, why: p.by, ...(p.kinds ? { kinds: p.kinds } : { id: rumor.id }) });
+      if (p.kinds) this.showHeld(this.approvals.hold(rumor, to, 'An answer from your shareable list', p.kinds, 'rule'));
+      this.save();
+      return false;
+    }
+    return this.deliver(to, rumor, track, p.allowed);
   }
 
-  private async deliver(to: string, given: Rumor, track: boolean): Promise<boolean> {
+  /** Give the owner's screen the card of a message just held. */
+  private showHeld(token: string | null) {
+    const card = token === null ? undefined : this.held().find(c => c.token === token);
+    if (card) this.hooks.onHeld?.(card);
+  }
+
+  /** `allowed`: the kinds of private value the owner allowed in this exact message. Anything else found here stops it. */
+  private async deliver(to: string, given: Rumor, track: boolean, allowed: readonly FoundKind[] = []): Promise<boolean> {
     // Only the six fields the fingerprint covers are sealed, whatever else the object carries.
     const rumor: Rumor = { id: given.id, pubkey: given.pubkey, created_at: given.created_at, kind: given.kind, tags: given.tags, content: given.content };
+    let kinds: FoundKind[];
+    try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return false; }
+    if (kinds.some(k => !allowed.includes(k))) { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds }); return false; }
     const now = nowSeconds();
     const inbox = await this.inboxOf(to);
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
-    this.sent({ to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
+    // The outgoing log can be read by an agent on this computer, so a value the owner allowed in one message is not copied there.
+    this.sent(kinds.length ? { to, kind: rumor.kind, id: rumor.id, private: kinds, content: '(not logged: private values the owner allowed)' }
+      : { to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
     const wrap = giftWrap(rumor, this.st.sk, to, { now, expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds : undefined });
     const key = `${rumor.id}:${to}`;
     // A tracked message with no inbox list yet stays pending: the lookup is retried with every resend (E).
@@ -424,12 +458,17 @@ export class Member {
     this.answerable.set(inner.id, { from: sender, at: now, matching: new Set(cands.map(entryText)), sent: new Set() });
     const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
     const chosen = picked.filter(e => cands.includes(e));
-    this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.map(e => e.id) });
+    this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.map(e => this.loggable(e.id)) });
     for (const e of chosen) {
       const r = answerRumor(inner.id, e, this.pubkey, now);
-      if (!answerAllowed(r, inner.id, this.st.entries)) { this.log({ ev: 'outgoing_check_blocked', to: sender, entry: e.id }); continue; }
+      if (!answerAllowed(r, inner.id, this.st.entries)) { this.log({ ev: 'outgoing_check_blocked', to: sender, entry: this.loggable(e.id) }); continue; }
       await this.send(sender, r);
     }
+  }
+
+  /** A string for the log, unless it holds a private value itself. */
+  private loggable(s: string): string {
+    try { return this.approvals.privateKinds(makeRumor({ kind: 0, created_at: 0, tags: [], content: s }, this.pubkey)).length ? '(private)' : s; } catch { return '(not checked)'; }
   }
 
   private async onAnswerRumor(inner: Rumor, sender: string) {
@@ -452,18 +491,28 @@ export class Member {
   /**
    * Prepare one ask to every tier-A member we know (contacts, and anyone vouched close enough) and put it to the owner.
    * Returns the approval token and what the owner's screen shows; nothing is sent until approve() and sendApproved().
-   * Null if nobody is tier A.
+   * Null if nobody is tier A. A draft with a private value is refused: the result says which kinds, for the agent that
+   * wrote it, and the owner's screen gets the message through hooks.onHeld and held().
    */
-  prepareAsk(a: Omit<Ask, 'v' | 'at'>, to?: string[]): { token: string; id: string; to: string[]; summary: string } | null {
+  prepareAsk(a: Omit<Ask, 'v' | 'at'>, to?: string[]): DraftReady | DraftRefused | null {
     const ask: Ask = { v: 'circle/1', type: a.type, topic: a.topic, tags: a.tags, at: nowSeconds() };
     const r = askRumor(ask, this.pubkey);
     // Default: everyone tier A for us (contacts, and keys vouched by us or our contacts), from the public vouches seen.
     const known = new Set<string>(this.st.contacts);
     for (const e of this.vouchEvents.values()) { known.add(e.pubkey); for (const t of e.tags) if (t[0] === 'p' && t[1]) known.add(t[1]); }
     const recipients = [...new Set(to ?? known)].filter(p => p !== this.pubkey && this.tierOf(p).tier === 'A');
-    if (!recipients.length) { this.log({ ev: 'ask_not_prepared', topic: ask.topic, why: 'no tier-A recipient' }); return null; }
+    if (!recipients.length) { this.log({ ev: 'ask_not_prepared', topic: this.loggable(ask.topic), why: 'no tier-A recipient' }); return null; }
     const summary = `Ask ${recipients.length} trusted member(s) (${recipients.filter(p => this.st.contacts.includes(p)).length} of them your contacts) for "${ask.type}" on "${ask.topic}"${ask.tags.length ? ` (${ask.tags.join(', ')})` : ''}`;
-    const token = this.approvals.ask(r, recipients, summary);
+    const before = new Set(this.held().map(c => c.token));
+    let token: string;
+    try { token = this.approvals.ask(r, recipients, summary); } catch (e) {
+      if (!(e instanceof PrivateValueRefused || e instanceof PrivateCheckUnavailable)) throw e;
+      const kinds = e instanceof PrivateValueRefused ? e.kinds : [];
+      this.save();
+      this.log({ ev: 'draft_refused', kind: r.kind, kinds, why: e.name });
+      this.showHeld(this.held().find(c => !before.has(c.token))?.token ?? null);
+      return { refused: true, kinds, message: e.message };
+    }
     this.save();
     this.log({ ev: 'approval_asked', token, id: r.id, kind: r.kind, to: recipients.length });
     return { token, id: r.id, to: [...recipients].sort(), summary };
@@ -477,18 +526,32 @@ export class Member {
     return s;
   }
 
+  /** For the owner's screen only: messages held because of a private value. Never offer this to a model as a tool. */
+  held(): HeldCard[] { return this.approvals.held(); }
+
+  /**
+   * For the owner's screen only: the owner's yes or no to a held message, private values included. sendApproved then
+   * sends it, once. Never offer this to a model as a tool.
+   */
+  allowPrivate(token: unknown, yes: unknown): string {
+    const s = this.approvals.allowPrivate(token, yes);
+    this.save();
+    this.log({ ev: 'private_answer', state: s });
+    return s;
+  }
+
   /** Send what the owner approved: the home's stored copy, to the approved recipients, once. */
   async sendApproved(token: string): Promise<string | null> {
     const out = this.approvals.release(token);
-    if (!out) { this.log({ ev: 'send_refused', token, why: 'not approved, used, expired or changed' }); this.save(); return null; }
-    const { rumor, to } = out;
+    if (!out) { this.log({ ev: 'send_refused', token, why: 'not approved, used, expired, changed, or holds a private value' }); this.save(); return null; }
+    const { rumor, to, allowed } = out;
     if (rumor.kind === KIND.REQUEST) {
       const ask = readAsk(rumor.content);
       if (ask) this.st.myAsks[rumor.id] = { ...ask, to };
-      this.log({ ev: 'ask_sent', id: rumor.id, topic: ask?.topic, type: ask?.type, to: to.length });
+      this.log({ ev: 'ask_sent', id: rumor.id, ...(allowed ? { private: allowed } : { topic: ask?.topic }), type: ask?.type, to: to.length });
     }
     this.save();
-    for (const p of to) await this.deliver(p, rumor, true);
+    for (const p of to) await this.deliver(p, rumor, true, allowed);
     return rumor.id;
   }
 
@@ -498,7 +561,7 @@ export class Member {
    */
   async ask(a: Omit<Ask, 'v' | 'at'>, to?: string[]): Promise<string | null> {
     const p = this.prepareAsk(a, to);
-    if (!p) return null;
+    if (!p || p.refused) return null;
     this.approve(p.token, true);
     return this.sendApproved(p.token);
   }

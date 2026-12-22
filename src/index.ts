@@ -21,3 +21,4 @@ export * from './entries.ts';
 export * from './didkey.ts';
 export * from './parcel.ts';
 export * from './approval.ts';
+export * from './private_values.ts';

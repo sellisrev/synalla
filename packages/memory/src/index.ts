@@ -39,3 +39,5 @@ export { itemWindows } from './facts.ts';
 export { MAX_WINDOWS } from './facts.ts';
 export { passphraseKeychain, linuxKeychain } from './keychain.ts';
 export { sidecarFailure } from './models.ts';
+export { privateValues, privateList, setPrivate, PRIVATE_KINDS } from './private_values.ts';
+export type { PrivateValue, PrivateKind } from './private_values.ts';

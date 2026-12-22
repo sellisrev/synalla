@@ -10,6 +10,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { looseEnd, workDetail } from './profile.ts';
+import { PRIVATE_KINDS, PRIVATE_KIND_NAMES, type PrivateValue } from './private_values.ts';
 import { CATEGORIES, CATEGORY_NAMES, type AgentAccess, type Category, type Preset } from './sensitivity.ts';
 
 export interface ProfileView {
@@ -23,6 +24,17 @@ export interface ProfileView {
   recoverySaved(): void;
   /** What each agent may read (sensitivity.ts): a preset in two clicks, categories one by one for those who want. */
   access?: { agents(): { id: string; name: string; access: AgentAccess }[]; set(id: string, a: AgentAccess): void };
+  /** The owner's private values (private_values.ts). `set` returns what is wrong with the value, or null. */
+  privates?: { list(): (PrivateValue & { added: boolean; on: boolean })[]; set(kind: string, value: string, on: boolean): string | null };
+}
+
+function privateSection(v: ProfileView, base: string, problem: string | null): string {
+  if (!v.privates) return '';
+  const row = (x: ReturnType<NonNullable<ProfileView['privates']>['list']>[number]) => `<li><p class="line">${esc(x.value)} <span class="tag">${esc(PRIVATE_KIND_NAMES[x.kind])}${x.on ? '' : ', may be sent'}</span></p>
+<form method="post" action="${base}/private" class="acts"><input type="hidden" name="kind" value="${x.kind}"><input type="hidden" name="value" value="${esc(x.value)}"><input type="hidden" name="on" value="${x.on ? 0 : 1}"><button>${x.added ? 'Remove' : x.on ? 'Not private' : 'Keep private'}</button></form></li>`;
+  return `<h2 id="private">Never sent without asking you</h2><p class="note">If a message your agent wants to send to someone contains one of these, it is stopped and you are asked first. Other spellings and phone formats are recognised; a description in other words is not. Your memory filled in what it knows; add what is missing.</p>
+${problem ? `<p class="note" role="alert"><strong>${esc(problem)}</strong></p>` : ''}<ul>${v.privates.list().map(row).join('\n')}</ul>
+<form method="post" action="${base}/private" class="who"><label>Kind <select name="kind">${PRIVATE_KINDS.map(k => `<option value="${k}">${PRIVATE_KIND_NAMES[k]}</option>`).join('')}</select></label><input name="value" aria-label="Value to keep private" placeholder="Value to keep private" maxlength="200"><input type="hidden" name="on" value="1"><button>Add</button></form>`;
 }
 
 const PRESET_WORDS: Record<Preset, string> = { all: 'Everything', everyday: 'Everyday records only', custom: 'Everyday records, plus the categories ticked below' };
@@ -42,7 +54,7 @@ function accessSection(v: ProfileView, base: string): string {
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const SOURCES: Record<string, string> = { 'claude-code': 'a Claude Code session', hermes: 'a Hermes session', openclaw: 'an OpenClaw session', mail: 'a mail', notes: 'a note' };
 
-function render(v: ProfileView, base: string): string {
+function render(v: ProfileView, base: string, problem: string | null = null): string {
   const p = v.progress(), lines = v.lines(), code = v.recoveryCode();
   const left = p.total - p.read;
   const eta = p.reading && p.secsPerRecord && left > 0 ? ` About ${Math.max(1, Math.round(left * p.secsPerRecord / 60))} minutes left; you can close this page and come back.` : '';
@@ -82,6 +94,7 @@ ${rec}
 <form method="post" action="${base}/name" class="who"><label for="owner">Your name, as your records use it:</label><input id="owner" name="name" value="${esc(v.owner())}" maxlength="80"><button>Save</button></form>
 <p class="note">${esc(status)}</p>
 ${items}
+${privateSection(v, base, problem)}
 ${accessSection(v, base)}
 </main></body></html>`;
 }
@@ -95,7 +108,7 @@ async function body(req: IncomingMessage): Promise<URLSearchParams> {
 /** Start the page on a free loopback port; returns its link (with the secret) and a way to stop it. */
 export async function startProfilePage(v: ProfileView): Promise<{ url: string; close(): void; lastSeen(): number }> {
   const secret = randomBytes(16).toString('hex'), base = `/p/${secret}`;
-  let host = '', seen = Date.now();
+  let host = '', seen = Date.now(), problem: string | null = null;
   const head = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
   const server: Server = createServer((req, res) => {
@@ -109,13 +122,14 @@ export async function startProfilePage(v: ProfileView): Promise<{ url: string; c
         && (site === undefined || site === 'same-origin')));
     if (!ok) { res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('Not found.'); return; }
     seen = Date.now();
-    if (req.method === 'GET') { res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(render(v, base)); return; }
+    if (req.method === 'GET') { res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(render(v, base, problem)); problem = null; return; }
     void body(req).then(f => {
       const rest = path.slice(base.length);
       const m = /^\/(forget|done|correct)\/(\d{1,12})$/.exec(rest);
       if (m) v.change(Number(m[2]), m[1] === 'forget' ? { forget: true } : m[1] === 'done' ? { done: true } : { correction: f.get('text') ?? '' });
       else if (rest === '/name') { const n = (f.get('name') ?? '').trim(); if (n) v.setOwner(n.slice(0, 80)); }
       else if (rest === '/recovery-saved') v.recoverySaved();
+      else if (rest === '/private' && v.privates) problem = v.privates.set(f.get('kind') ?? '', f.get('value') ?? '', f.get('on') === '1');
       else if (/^\/access\/[a-z0-9][a-z0-9-]{0,39}$/.test(rest) && v.access) {
         const p = f.get('preset'), allow = f.getAll('allow').filter(c => (CATEGORIES as readonly string[]).includes(c)) as Category[];
         // the choice decides; the boxes count only under the third choice (boxes ticked by an earlier "everything" must

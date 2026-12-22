@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Serge Versillé
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Synalla-Commercial
+//
+// The owner's list of private values: what the memory already knows to be one, what the owner adds or takes off on
+// the page, and where it is kept.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryStore } from '../src/store.ts';
+import { startProfilePage } from '../src/profile_page.ts';
+import { knownPrivate, privateList, privateValues, privateValueProblem, setPrivate, PRIVATE_KINDS } from '../src/private_values.ts';
+import { PRIVATE_KINDS as CHECKED_KINDS, findPrivate } from '../../../src/private_values.ts';
+
+const f = (subject, predicate, object, o = {}) => ({ subject, predicate, object, valid_from: null, valid_to: null, mentioned_at: '2026-12-01', quote: 'x', ...o });
+const FACTS = [
+  f('Anna Morvanec', 'lives_in', 'Vienna'), f('Anna Morvanec', 'address', 'Zieglergasse 41/7, 1070 Vienna'), f('Anna Morvanec', 'phone', '+43 660 418 2297'),
+  f('Anna Morvanec', 'email', 'morvanec.home@example.net'), f('Léa', 'child_of', 'Anna Morvanec'), f('Léa', 'school', 'Volksschule Kenyongasse'), f('Léa', 'school_start', 'September 2027'),
+  f('Anna Morvanec', 'has_partner', 'Tomas Reuel'), f('Anna Morvanec', 'personal_trainer', 'Gerda'), f('Anna Morvanec', 'children', 'two kids'),
+  f('Hofer plumbing', 'phone', '+43 1 555 0199'), f('Dr Weiss', 'address', 'Neubaugasse 12, 1070 Vienna'), f('Dr Weiss', 'email', 'praxis@example.org'), f('Anna Morvanec', 'phone_model', 'Pixel 9'),
+];
+const store = (path = ':memory:', key = new Uint8Array(randomBytes(32)), facts = FACTS) => {
+  const s = MemoryStore.open(path, { key, dim: 4 });
+  s.addItem({ id: 'n1', date: '2026-12-01T00:00:00Z', source: 'notes', title: 't', chunks: ['x'], text: 'x' });
+  if (facts.length) s.setFacts('n1', facts);
+  return s;
+};
+const show = l => l.map(v => `${v.kind}: ${v.value}`).sort();
+const KNOWN = ['address: Zieglergasse 41/7, 1070 Vienna', 'email: morvanec.home@example.net', 'name: Léa', 'name: Morvanec', 'name: Reuel', 'name: Tomas', 'phone: +43 660 418 2297', 'school: Volksschule Kenyongasse'];
+
+test('by default the list holds what the memory knows about the owner\'s household, not other people\'s details', () => {
+  const s = store();
+  assert.deepEqual(show(knownPrivate(s.currentFacts(), 'Anna Morvanec')), KNOWN);
+  assert.deepEqual(show(privateValues(s, 'Anna Morvanec')), KNOWN); s.close();
+});
+
+test('the owner\'s own first name is not on the list by default (they sign with it); their surname is, before any fact is known', () => {
+  assert.deepEqual(show(knownPrivate([], 'Anna Morvanec')), ['name: Morvanec']);
+  assert.deepEqual(show(knownPrivate([], 'anna')), []); assert.deepEqual(show(knownPrivate([], '')), []);
+});
+
+test('facts that were only considered, or replaced since, give no value', () => {
+  const s = store(':memory:', undefined, [f('Anna', 'address', 'Rosengasse 3, Graz', { status: 'considered' }), f('Anna', 'address', 'Altgasse 9, Graz', { valid_from: '2020-01-01' }), f('Anna', 'address', 'Neugasse 5, Wien', { valid_from: '2026-01-01' })]);
+  assert.deepEqual(show(privateValues(s, 'Anna')), ['address: Neugasse 5, Wien']); s.close();
+});
+
+test('the owner adds a value and takes one off; what they took off stays off', () => {
+  const s = store();
+  assert.equal(setPrivate(s, 'school', 'Musikschule Neubau', true), null);
+  assert.equal(setPrivate(s, 'name', 'léa', false), null);
+  let l = privateList(s, 'Anna Morvanec');
+  assert.ok(l.some(v => v.value === 'Musikschule Neubau' && v.added && v.on)); assert.ok(l.some(v => v.value === 'Léa' && !v.on));
+  assert.ok(!show(privateValues(s, 'Anna Morvanec')).includes('name: Léa'));
+  s.setFacts('n1', FACTS); assert.ok(!show(privateValues(s, 'Anna Morvanec')).includes('name: Léa'), 'read again from the records: still off');
+  setPrivate(s, 'name', 'Léa', true); assert.ok(show(privateValues(s, 'Anna Morvanec')).includes('name: Léa'));
+  setPrivate(s, 'school', 'Musikschule Neubau', false); l = privateList(s, 'Anna Morvanec');
+  assert.ok(!l.some(v => v.value === 'Musikschule Neubau'), 'a value the owner added is removed, not kept as off'); s.close();
+});
+
+test('a value that can\'t be recognised in a message is not accepted, with a reason', () => {
+  for (const [k, v] of [['phone', '12'], ['email', 'home'], ['address', '...'], ['name', ' '], ['school', ''], ['shoe', '44'], ['name', 'x'.repeat(201)]]) assert.equal(typeof privateValueProblem(k, v), 'string', `${k} ${v}`);
+  for (const [k, v] of [['phone', '0660 4182297'], ['email', 'a@example.net'], ['address', 'Rose Cottage'], ['name', 'Bo'], ['school', 'VS Kenyongasse']]) assert.equal(privateValueProblem(k, v), null);
+  const s = store(); assert.equal(typeof setPrivate(s, 'phone', '12', true), 'string'); assert.deepEqual(show(privateValues(s, 'Anna Morvanec')), KNOWN); s.close();
+});
+
+test('the list is kept in the encrypted store only', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'private-')), key = new Uint8Array(randomBytes(32));
+  const s = store(join(dir, 'm.db'), key, []); setPrivate(s, 'name', 'Quillfeather', true); s.close();
+  for (const n of readdirSync(dir)) assert.ok(!readFileSync(join(dir, n)).includes('Quillfeather'));
+  const t = MemoryStore.open(join(dir, 'm.db'), { key, dim: 4 }); assert.deepEqual(show(privateValues(t, '')), ['name: Quillfeather']); t.close();
+});
+
+test('the kinds are the same as in the outgoing check, and every value on the list is one it can use', () => {
+  assert.deepEqual([...PRIVATE_KINDS], [...CHECKED_KINDS]);
+  const s = store(), l = privateValues(s, 'Anna Morvanec');
+  for (const v of l) assert.deepEqual(findPrivate(v.value, [v]), [v.kind]); s.close();
+});
+
+test('the page shows the list, adds, takes off and puts back; without a list there is no section', async () => {
+  const s = store(); let owner = 'Anna Morvanec';
+  const base = { owner: () => owner, setOwner() {}, progress: () => ({ read: 1, total: 1, reading: false, secsPerRecord: null }), lines: () => [], change: () => true, recoveryCode: () => null, recoverySaved() {} };
+  const p = await startProfilePage({ ...base, privates: { list: () => privateList(s, owner), set: (k, v, on) => setPrivate(s, k, v, on) } });
+  const get = async u => (await fetch(u)).text();
+  const post = body => fetch(p.url + '/private', { method: 'POST', redirect: 'manual', headers: { origin: new URL(p.url).origin }, body: new URLSearchParams(body) });
+  try {
+    let html = await get(p.url);
+    assert.match(html, /Never sent without asking you/); assert.match(html, /Zieglergasse 41\/7/);
+    assert.equal((await post({ kind: 'name', value: 'Q<uill', on: '1' })).status, 303);
+    html = await get(p.url); assert.match(html, /Q&lt;uill/); assert.doesNotMatch(html, /Q<uill/);
+    await post({ kind: 'name', value: 'Léa', on: '0' });
+    assert.ok(!privateValues(s, owner).some(v => v.value === 'Léa'));
+    assert.match(await get(p.url), /Léa[\s\S]{0,400}Keep private/);
+    await post({ kind: 'phone', value: '12', on: '1' });
+    assert.match(await get(p.url), /at least 5 digits/);
+    assert.equal((await fetch(p.url + '/private', { method: 'POST', headers: { origin: 'https://evil.example' }, body: new URLSearchParams({ kind: 'name', value: 'Morvanec', on: '0' }) })).status, 404);
+  } finally { p.close(); }
+  const q = await startProfilePage(base);
+  try { assert.doesNotMatch(await get(q.url), /Never sent without asking you/); } finally { q.close(); s.close(); }
+});

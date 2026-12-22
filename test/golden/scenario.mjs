@@ -404,6 +404,16 @@ export async function run(lib) {
     call('permitSend', () => [L.permitSend(ar, friend.pk, [], apb), L.permitSend(ar, friend.pk, [], apb), L.permitSend(an, friend.pk, [{ name: 'answer', allows: r => r.kind === 8443 }], apb)]);
     call('Approvals release', () => [apb.release(tok), apb.view(tok).state]);
     call('isBareRumor', () => [L.isBareRumor(ar), L.isBareRumor({ ...ar, sig: 'x' }), L.isBareRumor({ ...ar, id: an.id }), L.isBareRumor(null)]);
+    // ---- the outgoing check on private values (added 22 Dec 2026) ----
+    const mine = [{ kind: 'address', value: 'Zieglergasse 41/7, 1070 Vienna' }, { kind: 'phone', value: '+43 660 418 2297' }, { kind: 'name', value: 'Rose Morvanec' }];
+    call('findPrivate', () => [L.PRIVATE_KINDS, L.findPrivate('Ziegler-\ngasse 41, 0660/4182297', mine), L.findPrivate('Rose bushes, Zieglergasse 12, order 996604182297001', mine)]);
+    call('messageTexts', () => L.messageTexts(L.makeRumor({ kind: 14, created_at: T0, tags: [['e', an.id], ['t', 'x']], content: '{"a":"b\\u0061"}' }, owner.pk)));
+    call('refusalText', () => [L.refusalText(['address', 'secret']), L.kindNames(['id-number']), L.MAX_HELD, L.heldQuestion({ kinds: ['name'], to: ['x'] })]);
+    const apv = new L.Approvals({ now: () => T0, ttl: 60, check: L.privateCheck({ values: () => mine }) });
+    const priv = L.makeRumor({ kind: 14, created_at: T0, tags: [], content: 'Zieglergasse 41' }, owner.pk);
+    call('Approvals held', () => { try { apv.ask(priv, friend.pk, 's'); return 'asked'; } catch (e) { return [e instanceof L.PrivateValueRefused, e.kinds, e.message]; } });
+    call('Approvals allowPrivate', () => { const c = apv.held()[0]; return [c.kinds, c.content, apv.answer(c.token, true), apv.allowPrivate(c.token, true), L.permitSend(priv, friend.pk, [], apv), L.permitSend(priv, friend.pk, [{ name: 'any', allows: () => true }], apv)]; });
+    call('PrivateCheckUnavailable', () => { try { return L.privateCheck({ values: () => { throw new Error('x'); } })(priv); } catch (e) { return [e instanceof L.PrivateCheckUnavailable, e.message]; } });
     // ---- relays a peer can't point us at (SSRF, added 19 Dec 2026) ----
     call('isPrivateHost', () => ['127.0.0.1', 'localhost.', 'relay.localhost', '[::1]', '[::ffff:7f00:1]', '[fd12::1]', '10.1.2.3', '169.254.169.254', '100.64.0.1', 'intranet', 'nas.home.arpa',
       'nos.lol', '8.8.8.8', '172.32.0.1', '[2606:4700::1]'].map(h => [h, L.isPrivateHost(h)]));
