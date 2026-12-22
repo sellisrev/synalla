@@ -235,8 +235,8 @@ export class Approvals {
   }
 
   /**
-   * The owner's answer. Only a real boolean counts, only once, only while open. The answer carries no message, no
-   * recipient and no fingerprint: those stay in the home.
+   * The owner's answer. Only a real boolean counts, only once, only while open; for a no after a yes there is takeBack.
+   * The answer carries no message, no recipient and no fingerprint: those stay in the home.
    */
   answer(token: unknown, yes: unknown): ApprovalState | 'unknown' | 'refused' {
     if (typeof token !== 'string' || !TOKEN.test(token)) return 'unknown';
@@ -246,6 +246,24 @@ export class Approvals {
     if (yes !== true && yes !== false) return 'refused';
     a.state = yes ? 'yes' : 'no';
     return a.state;
+  }
+
+  /**
+   * The owner's no after a yes: whoever has not been served stays unserved. `stop` gets the message's id and those it
+   * was already taken out for; it stops the copies that have not left yet and says whether there were any. The state
+   * then is 'no'; it stays 'used' when everything had already left.
+   */
+  takeBack(token: unknown, stop: (id: string, served: string[]) => boolean = () => false): void {
+    const a = typeof token === 'string' ? this.get(token) : undefined;
+    if (!a || a.state === 'open' || a.state === 'held') return;
+    const stopped = stop(a.rumor.id, a.to.filter(x => !a.left.includes(x)));
+    if (a.state === 'yes' || stopped) a.state = 'no';
+  }
+
+  /** Approved, but not yet taken out for everyone, for instance because the home ended in between. For the owner's screen only. */
+  notSent(): { token: string; id: string; kind: number; to: string[]; summary: string; expires: number; expired: boolean }[] {
+    return [...this.items.values()].filter(a => a.state === 'yes' && a.left.length)
+      .map(a => ({ token: a.token, id: a.rumor.id, kind: a.rumor.kind, to: [...a.left], summary: a.summary, expires: a.expires, expired: this.now() >= a.expires }));
   }
 
   /**

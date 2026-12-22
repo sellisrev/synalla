@@ -67,7 +67,10 @@ export interface Hooks {
   privateValues?: () => readonly PrivateValue[];
   /** A message was held because of a private value. For the owner's screen only: it holds the message and the token that allows it. */
   onHeld?: (card: HeldCard) => void;
-  /** Anything else worth showing (knock cards). */
+  /**
+   * Anything else worth showing: knock cards ('knock'), a message given up on ('cannot_deliver'), a yes taken back
+   * ('taken_back'), and at the start a message with a yes that has not gone out to everyone ('approved_not_sent').
+   */
   onOther?: (what: string, detail: Record<string, unknown>) => void;
 }
 
@@ -125,6 +128,8 @@ export class Member {
    */
   private answerable = new Map<string, { from: string; at: number; matching: Set<string>; sent: Set<string> }>();
   approvals: Approvals;
+  /** What had a yes but was not on its way when the folder was opened. */
+  private leftOver: ReturnType<Approvals['notSent']>;
   /** Standing rules for sends that need no per-message yes. Everything else needs the owner's approval. */
   rules: SendRule[];
   /** Set by stop(), or when a newer Member has opened the folder: from then on this one writes and sends nothing. */
@@ -148,6 +153,7 @@ export class Member {
     this.gate = new Gate({ owner: this.pubkey, contacts: this.st.contacts, graph: this.graph });
     this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [],
       check: privateCheck({ values: () => this.hooks.privateValues ? this.hooks.privateValues() : [], shapes }) });
+    this.leftOver = this.approvals.notSent();
     if (!hooks.privateValues) this.log({ ev: 'private_values', connected: false });
     this.rules = [
       // An ack: empty, naming exactly one message this sender sent us and we accepted.
@@ -239,6 +245,7 @@ export class Member {
   // ---- start and stop ----------------------------------------------------------------------
 
   async start(): Promise<void> {
+    for (const { id, kind, to, expired } of this.leftOver.splice(0)) this.tell('approved_not_sent', { id, kind, to, expired });
     const now = nowSeconds();
     const list = createInboxList(this.st.sk, this.cfg.inboxRelays, { createdAt: now, allowPrivate: this.cfg.allowPrivateRelays });
     const where = [...new Set([...this.cfg.discoveryRelays, ...this.cfg.inboxRelays])];
@@ -657,25 +664,54 @@ export class Member {
     return { token, id: r.id, to: [...recipients].sort(), summary };
   }
 
-  /** The owner's yes or no to a token. Only a boolean counts; the answer carries nothing else. */
+  /**
+   * The owner's yes or no to a token. Only a boolean counts; the answer carries nothing else. A no after a yes stops
+   * every copy that has not left: the result is 'no' if there was one, and hooks.onOther('taken_back') lists who is not
+   * served, who may have been (a relay was given the message but didn't confirm it) and who was. 'used': all had left.
+   */
   approve(token: unknown, yes: unknown): string {
+    const told = this.takeBack(token, yes);
     const s = this.approvals.answer(token, yes);
     this.save();
     this.log({ ev: 'approval_answer', token: typeof token === 'string' ? token.slice(0, 16) : '?', state: s });
+    told();
     return s;
+  }
+
+  /** The no after a yes, for what is already in `pending`. Returns what tells the owner, to be called once it is saved. */
+  private takeBack(token: unknown, yes: unknown): () => void {
+    if (yes !== false) return () => {};
+    const unserved = this.approvals.notSent().find(a => a.token === token)?.to ?? [], stopped: string[] = [], mayHaveLeft: string[] = [], left: string[] = [];
+    let id = '';
+    this.approvals.takeBack(token, (of, served) => {
+      id = of;
+      for (const t of served) {
+        const p = this.st.pending[`${of}:${t}`];
+        if (!p?.unsent) { left.push(t); continue; }
+        (p.unsent.tried === false ? stopped : mayHaveLeft).push(t);
+        delete this.st.pending[`${of}:${t}`];
+      }
+      return stopped.length + mayHaveLeft.length > 0;
+    });
+    return () => { if (unserved.length + stopped.length + mayHaveLeft.length) this.tell('taken_back', { id, stopped: [...unserved, ...stopped], mayHaveLeft, left }); };
   }
 
   /** For the owner's screen only: messages held because of a private value. Never offer this to a model as a tool. */
   held(): HeldCard[] { return this.approvals.held(); }
 
+  /** For the owner's screen only: approved messages that have not gone out to everyone. sendApproved sends the rest. */
+  notSent() { return this.approvals.notSent(); }
+
   /**
    * For the owner's screen only: the owner's yes or no to a held message, private values included. sendApproved then
-   * sends it, once. Never offer this to a model as a tool.
+   * sends it, once. A no after the yes works as in approve(). Never offer this to a model as a tool.
    */
   allowPrivate(token: unknown, yes: unknown): string {
+    const told = this.takeBack(token, yes);
     const s = this.withCards(() => this.approvals.allowPrivate(token, yes));
     this.save();
     this.log({ ev: 'private_answer', state: s });
+    told();
     return s;
   }
 
