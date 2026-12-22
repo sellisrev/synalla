@@ -408,7 +408,7 @@ export async function run(lib) {
     const mine = [{ kind: 'address', value: 'Zieglergasse 41/7, 1070 Vienna' }, { kind: 'phone', value: '+43 660 418 2297' }, { kind: 'name', value: 'Rose Morvanec' }];
     call('findPrivate', () => [L.PRIVATE_KINDS, L.findPrivate('Ziegler-\ngasse 41, 0660/4182297', mine), L.findPrivate('Rose bushes, Zieglergasse 12, order 996604182297001', mine)]);
     call('messageTexts', () => L.messageTexts(L.makeRumor({ kind: 14, created_at: T0, tags: [['e', an.id], ['t', 'x']], content: '{"a":"b\\u0061"}' }, owner.pk)));
-    call('refusalText', () => [L.refusalText(['address', 'secret']), L.kindNames(['id-number']), L.MAX_HELD, L.heldQuestion({ kinds: ['name'], to: ['x'] })]);
+    call('refusalText', () => [L.refusalText(['address', 'secret']), L.kindNames(['id-number']), L.MAX_HELD, L.MAX_OPEN, L.heldQuestion({ kinds: ['name'], to: ['x'] })]);
     const apv = new L.Approvals({ now: () => T0, ttl: 60, check: L.privateCheck({ values: () => mine }) });
     const priv = L.makeRumor({ kind: 14, created_at: T0, tags: [], content: 'Zieglergasse 41' }, owner.pk);
     call('Approvals held', () => { try { apv.ask(priv, friend.pk, 's'); return 'asked'; } catch (e) { return [e instanceof L.PrivateValueRefused, e.kinds, e.message]; } });

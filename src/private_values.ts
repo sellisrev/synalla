@@ -18,7 +18,8 @@
 
 import { cleanText } from './parcel.ts';
 import type { Rumor } from './seal.ts';
-import { ADDRESSED, AFTER_PICKUP, ALSO_WORDS, CALLED, COMMON_STREETS, NUMBER_WORDS, PARTICLES, PERSON_AFTER, PERSON_BEFORE, PLACES, SAINT, SCHOOL_WORDS, SIGN_OFF, STREET_TYPES, UNIT_WORDS, YEARS, collapse, schoolGeneric } from './private_words.ts';
+import { ADDRESSED, AFTER_PICKUP, ARTICLES, ATTENDS, CALLED, COMMON_STREETS, COUNTED_AFTER, FIGURES, FLOOR_AFTER, GREETING, INDEFINITE, INNER_FORMS, INNER_OPTIONAL, FIXED, MONTHS, NAME_WITH_S, NOUNS, NUMBER_WORDS, OWNED, PARTICLES,
+  PERSON_AFTER, PERSON_AFTER_LOOSE, PERSON_BEFORE, SAINT, SCHOOL_WORDS, SIGN_OFF, STREET_TYPES, UNIT_WORDS, YEARS, collapse, isCommon, schoolGeneric } from './private_words.ts';
 
 export const PRIVATE_KINDS = ['address', 'phone', 'email', 'name', 'school'] as const;
 export type PrivateKind = (typeof PRIVATE_KINDS)[number];
@@ -66,6 +67,8 @@ function plain(s: string): string {
 interface Token {
   /** Lower case, before `collapse`: joining tokens and then collapsing gives the same as collapsing the joined word. */
   raw: string; word: string; digits: boolean; capital: boolean;
+  /** All capitals. */
+  shout: boolean;
   /** What stands between the previous token and this one. */
   sep: string;
   /** Some letter here was written as a digit or a look-alike of l. */
@@ -79,7 +82,7 @@ function tokens(text: string, guessed: ReadonlySet<number> = new Set()): Token[]
     const raw = s.toLowerCase(), digits = /^\d/.test(s);
     let g = false;
     if (guessed.size) for (let i = start; i < start + s.length; i++) if (guessed.has(i)) { g = true; break; }
-    out.push({ raw, word: digits ? raw : collapse(raw), digits, capital: !digits && s[0] !== raw[0], sep: text.slice(end, start), guessed: g });
+    out.push({ raw, word: digits ? raw : collapse(raw), digits, capital: !digits && s[0] !== raw[0], shout: !digits && s !== raw && s === s.toUpperCase(), sep: text.slice(end, start), guessed: g });
     end = start + s.length;
   };
   for (const m of text.matchAll(/\p{L}+|\d+/gu)) {
@@ -171,71 +174,118 @@ const wholePhrase = (value: string): Matcher => {
   return (ts, il) => { const q = forReading(p, il); return ts.some((_, i) => spelled(ts, i, q, false, il) > 0); };
 };
 
-/** Common words are ambiguous, and so is anything of one or two letters. */
-const ambiguous = (w: string): boolean => w.length <= 2 || ALSO_WORDS.has(w) || (w.endsWith('er') && ALSO_WORDS.has(w.slice(0, -2)) && w.length > 7);
+/** Scripts written without spaces between words: a name is looked for anywhere in the text. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+const near = (sep: string): boolean => sep.length <= 3 && !/[.!?;:\n]/.test(sep);
+const GERMAN = new Set(['und', 'ist', 'nicht', 'wir', 'ich', 'mit', 'fur', 'auf', 'eine', 'einen', 'zum', 'zur', 'bitte', 'sie', 'der', 'das', 'den', 'dem', 'ihr', 'ihre', 'uns', 'unser', 'unsere', 'hat', 'wird', 'im', 'vom', 'beim', 'heisst', 'keine']);
 
+interface NamePart { p: Phrase; s: Phrase; common: boolean }
+
+/** Names: each word of a name counts by itself. */
 function nameMatcher(values: readonly string[]): Matcher | null {
-  const clear = new Map<string, Phrase>(), unclear = new Map<string, Phrase>(), full: Phrase[] = [];
+  const parts = new Map<string, NamePart>(), full: Phrase[] = [], anywhere: string[] = [], pairs = new Set<string>();
   for (const v of values) {
-    const parts = plain(v).split(/[^\p{L}\d'’-]+/u).map(w => words(w).join('')).filter(w => w.length > 0);
-    const real = parts.filter(w => !PARTICLES.has(collapse(w)) && w.length > 1);
-    if (parts.length > 1) full.push(phrase(parts));
-    for (const w of real.length ? real : parts) { const p = phrase([w]); (ambiguous(p.text) ? unclear : clear).set(p.text, p); }
-    for (const w of plain(v).split(/\s+/)) if (w.includes('-')) for (const h of w.split('-')) { const p = phrase(words(h)); if (p.text.length >= 5 && !ambiguous(p.text)) clear.set(p.text, p); }
+    if (UNSPACED.test(v)) { anywhere.push(words(v).join('')); continue; }
+    // "O'Brien" and "Anne-Sophie" are one word, which the text may write apart
+    const split = plain(v).split(/[^\p{L}\d'’`-]+/u).map(w => w.split(/['’`-]+/).flatMap(x => words(x).join('')).filter(Boolean)).filter(w => w.length > 0);
+    const joined = split.map(w => w.join('')), real = split.filter((_, k) => !PARTICLES.has(collapse(joined[k] as string)) && (joined[k] as string).length > 1);
+    if (split.length > 1) full.push(phrase(split.flat()));
+    for (const w of real.length ? real : split) { const p = phrase(w); parts.set(p.text, { p, s: { text: p.text + 's', cuts: p.cuts }, common: isCommon(p.text) || p.text.length <= 2 }); }
+    const [first, last] = [real[0]?.join(''), real[real.length - 1]?.join('')];
+    if (first && last && first !== last) pairs.add(`${collapse(last)} ${collapse(first)}`);
   }
-  const all = [...clear.keys(), ...unclear.keys()];
-  if (!all.length) return null;
-  const glued = new Set<string>();
+  if (!parts.size && !anywhere.length) return null;
+  const all = [...parts.keys()], glued = new Set<string>();
   for (const a of all) {
     for (const b of all) if (a !== b && a.length + b.length >= 6) glued.add(a + b);
-    for (const f of ['familie', 'family', 'famille']) { glued.add(f + a); glued.add(a + f); }
+    for (const f of ['familie', 'family', 'famille', 'team']) { glued.add(f + a); glued.add(a + f); }
   }
-  const known = new Set(all);
 
-  /** Does the text use this ambiguous word, tokens i to end, as a person's name? */
-  const asPerson = (ts: readonly Token[], i: number, end: number): boolean => {
-    const t = ts[i] as Token, prev = ts[i - 1], prev2 = ts[i - 2], next = ts[end], after = ts[end + 1];
-    const near = (s: string) => !/[.!?;:\n]/.test(s) && s.length <= 3;
-    const next1 = next && near(next.sep) ? next : undefined;
-    if (prev && near(t.sep) && CALLED.has(prev.word)) return true;
-    if (prev && prev2 && near(t.sep) && CALLED.has(prev2.word) && /^(?:is|ist|est|was|war|lautet|sie|er|elle|il)$/.test(prev.word)) return true;
-    if (prev && /[:=]/.test(t.sep) && t.sep.length <= 5 && CALLED.has(prev.word)) return true;
-    if ((ts[i] as Token).guessed) return true; // nobody writes the everyday word as "P1erre"
-    if (!t.capital) return false;
-    if (prev && t.sep.length <= 3 && !/[.!?;\n]/.test(t.sep) && known.has(prev.word) && prev.capital) return true;
-    if (next1?.capital && known.has(next1.word)) return true;
-    if (prev && (near(t.sep) || /^\.\s$/.test(t.sep)) && PERSON_BEFORE.has(prev.word)) return true;
-    if (prev && near(t.sep) && AFTER_PICKUP.has(prev.word) || (prev?.word === 'up' && prev2 && AFTER_PICKUP.has(prev2.word))) return true;
-    if (prev && near(t.sep) && ADDRESSED.has(prev.word) && !PLACES.has(t.word)) return true;
-    if (next1 && !next1.capital && PERSON_AFTER.has(next1.word)) return true;
+  /** Whether the text uses this word, tokens i to end, as a person's name. `sure`: only the plainest signs count. */
+  const asPerson = (ts: readonly Token[], i: number, end: number, solid: boolean, cased: boolean): boolean => {
+    const t = ts[i] as Token, next = ts[end], after = ts[end + 1];
+    let b = i - 1; // step over "von" in "Familie von Berg"
+    while (b > 0 && b > i - 3 && PARTICLES.has((ts[b] as Token).word) && !PERSON_BEFORE.has((ts[b] as Token).word) && near((ts[b + 1] as Token).sep)) b--;
+    const prev = ts[b], prev2 = ts[b - 1], sep = (ts[b + 1] as Token).sep, next1 = next && near(next.sep) ? next : undefined;
+    if (prev && (near(sep) || /^["'\s]{0,2}[:=]["'\s]{0,2}$/.test(sep)) && CALLED.has(prev.word)) return true;
+    if (prev && prev2 && near(sep) && CALLED.has(prev2.word) && /^(?:is|ist|est|was|war|lautet|sie|er|elle|il)$/.test(prev.word)) return true;
+    const capital = t.capital || !cased;
+    if (!capital) return false;
+    if (prev && near(sep) && parts.has(prev.word) && (prev.capital || !cased) && (!/,/.test(sep) || pairs.has(`${prev.word} ${t.word}`))) return true;
+    if (next1 && parts.has(next1.word) && (next1.capital || !cased) && (!/,/.test(next1.sep) || pairs.has(`${t.word} ${next1.word}`))) return true;
+    if (prev && (near(sep) || /^\.\s$/.test(sep)) && (PERSON_BEFORE.has(prev.word) || (!solid && GREETING.has(prev.word)))) return true;
+    if (!cased && solid) return false;
+    if (prev && near(sep) && ((AFTER_PICKUP.has(prev.word) && !solid) || (ADDRESSED.has(prev.word) && !solid) || (prev.word === 'up' && !!prev2 && AFTER_PICKUP.has(prev2.word)))) return true;
+    if (next1 && !next1.capital && (PERSON_AFTER.has(next1.word) || (!solid && cased && PERSON_AFTER_LOOSE.has(next1.word)))) return true;
+    // "May starts school"
+    if (next1 && after && (PERSON_AFTER_LOOSE.has(next1.word) || /^(?:is|ist|est)$/.test(next1.word)) && ts.slice(end + 1, end + 7).some(x => SCHOOL_WORDS.has(x.word))) return true;
     // "May's teacher", not "Berlin's parks"
-    if (next?.word === 's' && /^['’`]$/.test(next.sep) && after && !after.capital && near(after.sep) && !PLACES.has(t.word)) return true;
+    if (next?.word === 's' && /^['’`]$/.test(next.sep) && after && near(after.sep) && (!after.capital || after.raw.length > 1 && !ts.some(x => !x.digits && !x.capital)) && (!solid || MONTHS.has(t.word))) return true;
     // "Rose is 5", "Rose (5)", "Rose, 5 years old": an age, not a distance or an amount
     const verb = next1 && /^(?:is|ist|est|turns|wird|a|aged|just)$/.test(next1.word) ? 1 : 0;
     const age = ts[end + verb], then = ts[end + verb + 1];
-    if (age?.digits && Number(age.raw) < 18 && (verb || /[(,]/.test(age.sep)) && (!then || (verb && /[.,;!?)\n]/.test(then.sep)) || /\)/.test(then.sep) || (near(then.sep) && YEARS.has(then.word)))) return true;
-    if (next1 && after && /^(?:is|ist|est)$/.test(next1.word) && /^(?:my|our|mein|meine|unser|unsere|mon|ma|notre|learning|starting|allergic|sick|ill|krank|malade)$/.test(after.word)) return true;
+    if (age?.digits && Number(age.raw) < 18 && (verb || /[(,]/.test(age.sep)) && (!then || (verb && /[.,;!?)\n]/.test(then.sep)) || /\)/.test(then.sep) || (near(then.sep) && (YEARS.has(then.word) && !MONTHS.has(then.word))))) return true;
+    if (next1 && after && /^(?:is|ist|est)$/.test(next1.word) && /^(?:my|our|mein|meine|unser|unsere|mon|ma|notre)$/.test(after.word) && PERSON_BEFORE.has(ts[end + 2]?.word ?? '')) return true;
+    if (next1 && after && /^(?:is|ist|est)$/.test(next1.word) && /^(?:allergic|sick|ill|krank|malade)$/.test(after.word)) return true;
+    if (next1 && after?.capital && !solid && cased && /^(?:and|und|et)$/.test(next1.word) && !isCommon(after.word)) return true; // "Max und Lena"
     // a signature: the name alone on the last line, or right after the closing words
-    if (!next && prev && /[\n,]/.test(t.sep) && (SIGN_OFF.has(prev.word) || /\n/.test(t.sep))) return true;
+    if (!next && prev && cased && (SIGN_OFF.has(prev.word) || /\n/.test(sep))) return true;
     return false;
   };
 
+  const counts = (ts: readonly Token[], i: number, end: number, n: NamePart, withS: boolean, cased: boolean, german: boolean): boolean => {
+    const t = ts[i] as Token, prev = ts[i - 1], next = ts[end], one = end === i + 1;
+    if (ts.slice(i, end).some(x => x.guessed)) return true; // nobody writes the everyday word as "P1erre"
+    const solid = FIXED.has(n.p.text) || (german && NOUNS.has(n.p.text)), beside = prev && near(t.sep) ? prev : undefined, next1 = next && near(next.sep) ? next : undefined;
+    if (beside && SAINT.has(beside.word) || (prev && /^[.\s-]{1,2}$/.test(t.sep) && SAINT.has(prev.word))) return false; // a church or a town
+    if (withS) { // "Leas Schule", but not "jeans" for Jean or "Lucas" for Luca
+      if (NAME_WITH_S.has(n.s.text) || !t.capital) return false;
+      if (beside?.word === 'die' && !isCommon(n.s.text)) return true; // "die Müllers"
+      if (!next1) return false;
+      return OWNED.has(next1.word) || (!n.common && next1.capital && !isCommon(n.s.text));
+    }
+    if (/@$/.test(t.sep)) return true; // a handle
+    if (next1?.digits && ts[end + 1] && MONTHS.has((ts[end + 1] as Token).word)) return false; // "sam. 12 juin"
+    if (beside && (t.capital ? INDEFINITE : ARTICLES).has(beside.word)) return false; // "ein Pfau", "the old mill"
+    if (!one && cased && !t.capital && ts.slice(i + 1, end).some(x => /\s/.test(x.sep)) && ts.slice(i, end).some(x => x.raw.length > 1)) return false; // "le jeune" is not Lejeune
+    // short capitals in an ordinary sentence are an abbreviation (NGO, MIA)
+    if (one && t.shout && n.p.text.length <= 3 && cased && ts.some(x => !x.digits && !x.shout) && !asPerson(ts, i, end, solid, cased)) return false;
+    if (!n.common) {
+      if (t.capital || !cased || !one) return true;
+      // a small letter where others are capitals: an unlisted ordinary word, or a careless name
+      return n.p.text.length >= 5 || asPerson(ts, i, end, false, false);
+    }
+    if (n.p.text.length <= 2 && cased && one && (!t.capital || (t.raw.length > 1 && t.shout && !ts.every(x => x.digits || x.shout)))) return false; // "AL", "LI"
+    if (t.capital && beside && ARTICLES.has(beside.word)) return false;
+    if (asPerson(ts, i, end, solid, cased)) return true;
+    if (beside && ARTICLES.has(ts[i - 2]?.word ?? '') && /^(?:petite?|grande?|kleine[nrs]?|little|old|big|great)$/.test(beside.word)) return false; // "Le petit Prince"
+    // a capital inside a sentence, alone ("with Grace tomorrow"), not part of a title or a street ("Baker Street")
+    return !solid && t.capital && !t.shout && !!beside && !(next1?.capital) && !/["'“”«»(]/.test(t.sep) && (!beside.capital || i === 1 || /[.!?\n]/.test(beside.sep));
+  };
+
   return (ts, il) => {
+    if (anywhere.length) { const s = ts.map(t => t.raw).join(''); if (anywhere.some(a => s.includes(a))) return true; }
+    if (!parts.size) return false;
+    const cased = ts.some(t => t.capital), german = ts.some(t => GERMAN.has(t.word));
     for (let i = 0; i < ts.length; i++) {
-      for (const p of clear.values()) if (spelled(ts, i, forReading(p, il), p.text.length >= 3, il) > 0) return true;
-      for (const p of unclear.values()) {
-        const end = spelled(ts, i, forReading(p, il), true, il);
-        if (end > 0 && asPerson(ts, i, end)) return true;
+      const t = ts[i] as Token;
+      if (t.digits) continue;
+      for (const n of parts.values()) {
+        const end = spelled(ts, i, forReading(n.p, il), false, il);
+        if (end > 0 && counts(ts, i, end, n, false, cased, german)) return true;
+        const endS = spelled(ts, i, forReading(n.s, il), false, il);
+        if (endS > 0 && counts(ts, i, endS, n, true, cased, german)) return true;
       }
-      const one = (ts[i] as Token).word;
-      if (!il && glued.has(one)) return true;
-      if (il && (ts[i] as Token).guessed && [...glued].some(g => oneIL(g) === oneIL(one))) return true;
+      if (glued.has(t.word) || (il && t.guessed && [...glued].some(g => oneIL(g) === oneIL(t.word)))) return true;
       // glued with capitals ("#FamilieKoch"): two tokens with nothing between them
       const n = ts[i + 1];
-      if (n && n.sep === '' && !n.digits && glued.has(collapse((ts[i] as Token).raw + n.raw))) return true;
-      if (ts[i]?.capital) for (const p of full) {
-        const end = spelled(ts, i, forReading(p, il), true, il);
-        if (end > 0 && ts.slice(i, end).every(t => t.capital || PARTICLES.has(t.word))) return true;
+      if (n && n.sep === '' && !n.digits && glued.has(collapse(t.raw + n.raw))) return true;
+      for (const p of full) {
+        const end = spelled(ts, i, forReading(p, il), false, il);
+        if (end < 0) continue;
+        const run = ts.slice(i, end).filter(x => !PARTICLES.has(x.word));
+        if (ts.slice(i + 1, end).some(x => /[,.!?;:]\s/.test(x.sep))) continue;
+        if (run.every(x => x.capital) || run.every(x => !x.capital)) return true;
       }
     }
     return false;
@@ -247,6 +297,15 @@ const TWO = new Set('20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52
 const codeLength = (d: string): number => (d[0] === '1' || d[0] === '7' ? 1 : TWO.has(d.slice(0, 2)) ? 2 : 3);
 
 function phoneMatcher(value: string): Matcher {
+  const clean = plain(value).replace(/(?:\b(?:ext|extension|x|dw|durchwahl|poste|app)\b\.?|#)\s*\d{1,6}\s*$/i, '');
+  const several = clean.split(/[/;,\n]|\b(?:or|oder|ou|and|und|et)\b/i).filter(p => p.replace(/\D/g, '').length >= 7);
+  const each = (several.length > 1 ? several : [clean]).map(onePhone);
+  return (ts, il) => each.some(m => m(ts, il));
+}
+
+const validCode = (d: string): boolean => d === '1' || d === '7' || (d.length === 2 && TWO.has(d)) || (d.length === 3 && codeLength(d) === 3 && !/^[0147]/.test(d));
+
+function onePhone(value: string): Matcher {
   const s = plain(value).trim(), plus = /^[^\d]*\+/.test(s);
   let d = s.replace(/\(0\)/, '').replace(/\D/g, ''), code: string | null = null;
   if (plus || d.startsWith('00')) {
@@ -255,20 +314,23 @@ function phoneMatcher(value: string): Matcher {
     d = d.slice(code.length);
   }
   const local = d.replace(/^0+/, '');
+  // "43 660 4182297": a country code typed without its plus
+  const bare = code === null && !/^\D*0/.test(s) && d.length >= 11 ? d.slice(0, codeLength(d)) : null;
+  const short = bare !== null && validCode(bare) ? onePhone(d.slice(bare.length)) : null;
   if (local.length < 5) return wholePhrase(value);
-  return ts => {
+  return (ts, il) => {
+    if (short?.(ts, il)) return true;
     for (let i = 0; i < ts.length; i++) {
       if (!(ts[i] as Token).digits) continue;
-      let run = '', first = '';
+      let run = '';
       for (let j = i; j < ts.length && run.length <= local.length + 6; j++) {
         const t = ts[j] as Token;
         if (!t.digits || (j > i && t.sep.length > 6)) break;
         run += t.raw;
-        if (j === i) first = t.raw;
         if (run.endsWith(local)) {
           const pre = run.slice(0, -local.length).replace(/^00/, '');
           if (pre === '' || pre === '0') return true;
-          if (code !== null ? pre === code || pre === code + '0' : /^[1-9]\d{0,2}0?$/.test(pre) && (first.length <= 5 || /\+\s*$/.test((ts[i] as Token).sep) || run.startsWith('00'))) return true;
+          if (code !== null ? pre === code || pre === code + '0' : (validCode(pre) || validCode(pre.replace(/0$/, ''))) && (pre !== '1' || local.length === 10)) return true;
         }
         // the number without its area code, when no other digits stand before it
         const before = ts[i - 1];
@@ -279,53 +341,61 @@ function phoneMatcher(value: string): Matcher {
   };
 }
 
-const EMAIL_JOIN = new Set(['at', 'dot', 'punkt', 'point', 'arobase', 'klammeraffe']);
+const EMAIL_JOIN = new Set(['at', 'dot', 'punkt', 'point', 'arobase', 'klammeraffe', 'underscore', 'unterstrich', 'tiret', 'dash', 'hyphen', 'minus', 'bindestrich', 'hy']);
 function emailMatcher(value: string): Matcher {
-  const s = plain(value).trim(), at = s.lastIndexOf('@');
+  const s = (/[^\s<>,;]+@[^\s<>,;]+/.exec(plain(value))?.[0] ?? '').trim(), at = s.lastIndexOf('@');
   if (at < 1) return wholePhrase(value);
-  const local = words(s.slice(0, at)).join(''), whole = local + words(s.slice(at + 1)).join('');
-  const walk = (ts: readonly Token[], i: number, want: string, cut: number, il: boolean): boolean => {
-    let pos = 0;
+  const local = words((s.slice(0, at).split('+')[0] || s.slice(0, at))).join(''), host = s.slice(at + 1).toLowerCase(), hosts = [host];
+  if (/^(?:gmail|googlemail)\.com$/.test(host)) hosts.push(host === 'gmail.com' ? 'googlemail.com' : 'gmail.com');
+  // "lea.morvanec at gmail": the ending may be missing after an "at", when the part before it is not a short word
+  const wants = hosts.map(h => { const d = words(h), whole = local + d.join(''); return { whole, enough: local.length >= 6 && d.length > 1 ? whole.length - (d[d.length - 1] as string).length : whole.length }; });
+  const walk = (ts: readonly Token[], i: number, want: string, enough: number, cut: number, il: boolean): boolean => {
+    let pos = 0, skipped = 0, at = false;
     for (let j = i; j < ts.length; j++) {
       const t = ts[j] as Token, r = il ? oneIL(t.raw) : t.raw;
       if (j > i && t.sep.length > 12) return false;
-      if (want.startsWith(r, pos)) { pos += r.length; if (pos === want.length) return true; }
-      else if (pos === 0 || !(EMAIL_JOIN.has(t.raw) || (pos === cut && !/@/.test(t.sep) && (/\+/.test(t.sep) || t.raw === 'plus')))) return false;
+      if (pos === cut && /@/.test(t.sep)) at = true;
+      if (want.startsWith(r, pos)) { skipped = 0; pos += r.length; if (pos === want.length || (at && pos === enough)) return true; }
+      else if (pos === 0 || ++skipped > 6 || !(EMAIL_JOIN.has(t.raw) || (pos === cut && t.raw === 'a') || (pos === cut && !/@/.test(t.sep) && (/\+/.test(t.sep) || t.raw === 'plus' || (ts[j - 1] as Token).raw === 'plus')))) return false;
+      else if (pos === cut && EMAIL_JOIN.has(t.raw)) at = true;
     }
     return false;
   };
-  return (ts, il) => { const w = il ? oneIL(whole) : whole; return ts.some((_, i) => walk(ts, i, w, local.length, il)); };
+  return (ts, il) => wants.some(w => { const want = il ? oneIL(w.whole) : w.whole; return ts.some((_, i) => walk(ts, i, want, w.enough, local.length, il)); });
 }
 
-/** The spellings of a street: its last word (or first, in French) with each usual short form, written apart or together. */
-function streetForms(ws: readonly string[]): { long: Phrase[]; short: Phrase[]; bare: string } {
-  const long: Phrase[] = [], short: Phrase[] = [];
-  let bare = ws.join('');
-  const add = (list: string[], weak: boolean) => { (weak ? short : long).push(phrase(list)); };
-  add([...ws], false);
-  for (const group of STREET_TYPES) for (const at of [ws.length - 1, 0]) {
-    const w = ws[at] as string;
-    for (const form of group) {
-      const head = w === form ? '' : at === ws.length - 1 && w.endsWith(form) && w.length - form.length >= 3 && form.length > 2 ? w.slice(0, -form.length) : null;
-      if (head === null || (head === '' && ws.length < 2)) continue;
-      const rest = ws.filter((_, k) => k !== at);
-      bare = (at === 0 && ws.length > 1 ? rest.join('') : rest.join('') + head);
-      for (const other of group) if (other !== form) {
-        const list = head ? [...rest, head, other] : at === 0 ? [other, ...rest] : [...rest, other];
-        add(list, other.length < 2);
+/** Every way to write a street: short forms inside it, its street word long, short, apart or together. */
+function streetForms(own: readonly string[]): { long: Phrase[]; short: Phrase[]; bare: string[] } {
+  const long = new Map<string, Phrase>(), short = new Map<string, Phrase>(), inner: string[][] = [[...own]];
+  own.forEach((w, k) => {
+    for (const g of INNER_FORMS) if (g.includes(w) && own.length > 1) for (const o of g) if (o !== w) inner.push(own.map((x, n) => (n === k ? o : x)));
+    if (INNER_OPTIONAL.has(w) && own.length > 2) inner.push(own.filter((_, n) => n !== k));
+  });
+  for (const ws of [...inner]) { const less = ws.filter(w => !/^(?:du|des?|la|les|der|den|dem|the)$/.test(w)); if (less.length < ws.length && less.length > 0) { inner.push(less); const k = ws.findIndex(w => !less.includes(w)); inner.push(ws.filter((_, n) => n !== k)); } }
+  let bare: string[] = [...own];
+  for (const ws of inner) {
+    const add = (list: string[], weak: boolean) => { const p = phrase(list); if (p.text.length >= 3) (weak ? short : long).set(p.text, p); };
+    add(ws, false);
+    for (const group of STREET_TYPES) for (const at of new Set([ws.length - 1, 0])) {
+      const w = ws[at] as string;
+      for (const form of group) {
+        const head = w === form ? '' : at === ws.length - 1 && w.endsWith(form) && w.length - form.length >= 3 && form.length > 2 ? w.slice(0, -form.length) : null;
+        if (head === null || (head === '' && ws.length < 2)) continue;
+        const rest = ws.filter((_, k) => k !== at);
+        if (ws === inner[0]) bare = head ? [...rest, head] : rest;
+        for (const other of group) if (other !== form) add(head ? [...rest, head, other] : at === 0 ? [other, ...rest] : [...rest, other], other.length < 2);
       }
     }
-    if (ws.length === 1) break;
   }
-  return { long, short, bare: collapse(bare) };
+  return { long: [...long.values()], short: [...short.values()], bare };
 }
 
+interface Address { street: string[]; houses: Set<string>; name: string[] }
 /** The street and house number in an address, wherever its lines put them; null when there is no such part. */
-function parseAddress(value: string): { street: string[]; house: string | null; numbers: Set<string> } | null {
-  const text = plain(value), numbers = new Set(text.match(/\d+/g) ?? []);
-  type Part = { street: string[]; house: string | null; score: number };
-  const parts: Part[] = [];
-  for (const seg of text.split(/[,;\n|]+/)) {
+function parseAddress(value: string): Address | null {
+  const parts: (Address & { score: number })[] = [];
+  let before: string[] = [];
+  for (const seg of plain(value).replace(/(\d[a-z]?(?: ?bis)?),\s+(?=(?:rue|r|av|ave|avenue|bd|boulevard|place|pl|chemin|ch|impasse|quai|route|allee)\b)/gi, '$1 ').split(/[,;\n|]+/)) {
     const ts: Token[] = [];
     for (const t of tokens(seg.replace(/['’`]/g, ''))) {
       const last = ts[ts.length - 1];
@@ -334,85 +404,125 @@ function parseAddress(value: string): { street: string[]; house: string | null; 
     const isWord = (t: Token) => !t.digits && t.raw.length > 1 && !UNIT_WORDS.has(t.word);
     const first = ts.findIndex(isWord), last = ts.length - 1 - [...ts].reverse().findIndex(isWord);
     if (first < 0) continue;
-    const street = ts.slice(first, last + 1).map(t => t.raw);
-    const num = (t: Token | undefined) => (t?.digits && t.raw.length <= 5 ? t.raw : null);
-    let k = last + 1;
-    while (ts[k] && !(ts[k] as Token).digits && UNIT_WORDS.has((ts[k] as Token).word)) k++;
-    const behind = num(ts[k]), ahead = first > 0 ? ts.slice(0, first).map(num).find(n => n !== null) ?? null : null;
+    const street = ts.slice(first, last + 1).map(t => t.raw), houses = new Set<string>();
     const ends = [street[0], street[street.length - 1]];
     const typed = STREET_TYPES.some(g => ends.some((w, n) => g.some(f => w === f || (n === 1 && f.length > 2 && !!w?.endsWith(f)))));
-    const postcode = ahead !== null && ahead.length >= 4 && behind === null && !typed;
-    parts.push({ street, house: postcode ? null : behind ?? ahead, score: (typed ? 2 : 0) + (!postcode && (behind ?? ahead) !== null ? 1 : 0) });
+    // The number beside the street is the house; one after "Apt" or "#" is a door, unless there is no other.
+    let k = last + 1;
+    while (ts[k] && NUMBER_WORDS.has((ts[k] as Token).word)) k++;
+    const behind = ts[k], door = !behind?.digits || /#/.test(behind.sep);
+    if (behind?.digits && !door) houses.add(behind.raw);
+    k = first - 1;
+    while (ts[k] && !(ts[k] as Token).digits && ((ts[k] as Token).raw.length === 1 || /^(?:bis|ter|quater)$/.test((ts[k] as Token).raw))) k--;
+    const ahead = ts[k];
+    const postcode = !!ahead?.digits && ahead.raw.length >= 4 && !typed;
+    if (ahead?.digits && !postcode) houses.add(ahead.raw);
+    const numbered = houses.size > 0;
+    if (!numbered) for (const t of ts) if (t.digits && t.raw.length <= 4) houses.add(t.raw);
+    parts.push({ street, houses: postcode ? new Set() : houses, name: before, score: (typed ? 2 : 0) + (numbered ? 1 : 0) });
+    before = ts.some(t => t.digits) ? [] : street;
   }
   parts.sort((a, b) => b.score - a.score); // the sort is stable: the first of equals stays first
-  const best = parts[0];
-  return best ? { street: best.street, house: best.house, numbers } : null;
+  return parts[0] ?? null;
 }
 
-const HOME_WORDS = /\b(?:live|lives|living|home|address|wohne|wohnen|wohnt|wohnung|zuhause|daheim|adresse|anschrift|habite|habitons|habitent|domicile|chez|moved|umgezogen|doorbell|our (?:house|home|flat|place|door|street)|my (?:house|home|flat|place|door|street)|bei uns|zu uns|chez nous|(?:we|i|wir|ich|nous|je)(?: re| m| are| am| sind| bin| sommes| suis)(?: \w+)?(?: in| at| on| an| der| au| a| rue| sur)+)\b/;
+const HOME_WORDS = /\b(?:live|lives|living|(?:my|our|at) home|home is|address|wohne|wohnen|wohnt|wohnung|zuhause|daheim|adresse|anschrift|habite|habitons|habitent|domicile|moved|umgezogen|doorbell|our (?:house|home|flat|place|door|street)|my (?:house|home|flat|place|door|street)|bei uns|zu uns|chez (?:nous|moi)|(?:we|i|wir|ich|nous|je)(?: re| m| are| am| sind| bin| sommes| suis)(?: \w+)?(?: in| at| on| an| der| au| a| ru| sur)+)\b/;
+const NOT_THERE = /\b(?:near|nearby|nahe|pres|proche|neben|behind|hinter|derriere|close to|next to|around)\b/;
+// Postcodes that name a single home (Ireland) or a few (United Kingdom).
+const FINE_POSTCODE = /\b(?:[a-z]\d[\dw]\s?[a-z\d]{4}|[a-z]{1,2}\d[a-z\d]?\s?\d[a-z]{2})\b/i;
+
+/** Digits that can be a house number here: not a time, a date, an amount, and (for `other`) not a floor. */
+function houseNumber(ts: readonly Token[], k: number, other: boolean): boolean {
+  const t = ts[k], prev = ts[k - 1], next = ts[k + 1];
+  if (!t?.digits || t.raw.length > 5) return false;
+  if (prev && MONTHS.has(prev.word) && /^\s$/.test(t.sep)) return false;
+  if (!next) return true;
+  if (next.digits && /^[:]$/.test(next.sep)) return false;
+  if (next.sep.length <= 2 && COUNTED_AFTER.has(next.word) && !(next.sep === '' && next.raw.length === 1)) return false;
+  return !(other && next.sep.length <= 2 && FLOOR_AFTER.has(next.word));
+}
 
 function addressMatcher(value: string): Matcher {
-  const a = parseAddress(value);
-  if (!a || a.street.join('').length < 4) return wholePhrase(value);
-  const { long, short, bare } = streetForms(a.street), whole = wholePhrase(value);
-  const common = COMMON_STREETS.has(bare) || bare.length < 4;
-  const house = a.house === null ? null : a.house.replace(/^0+/, '');
+  const a = parseAddress(value), fine = FINE_POSTCODE.exec(plain(value))?.[0];
+  const code = fine ? wholePhrase(fine) : null, single = !!fine && /^[a-z]\d[\dw]\s?[a-z\d]{4}$/i.test(fine);
+  if (UNSPACED.test(value)) { // "北京市朝阳区建国路88号": the whole, or the street and number alone
+    const all = tokens(plain(value)).map(t => t.raw).join(''), street = /[^省市区县]{4,}$/u.exec(all)?.[0] ?? all;
+    return ts => ts.map(t => t.raw).join('').includes(street);
+  }
+  if (!a || a.street.join('').length < 4) { const w = wholePhrase(value); return (ts, il) => w(ts, il) || !!code?.(ts, il); }
+  const { long, short, bare } = streetForms(a.street), whole = wholePhrase(value), b = phrase(bare);
+  const common = COMMON_STREETS.has(b.text) || b.text.length < 4 || bare.every(w => isCommon(collapse(w)) || schoolGeneric(collapse(w)));
+  const houses = new Set([...a.houses].map(h => h.replace(/^0+/, '')));
+  const named = a.name.length ? long.map(p => phrase([...a.name, p.text])) : [];
+  if (!common && b.text.length >= 5) short.push(b); // "Ziegler 41"
   return (ts, il) => {
-    const isHouse = (t: Token | undefined) => !!t?.digits && t.raw.replace(/^0+/, '') === house;
+    if (single && code?.(ts, il)) return true;
+    let another = false; // another house on the same street, which shares a British postcode
+    const isHouse = (k: number) => !!ts[k]?.digits && houses.has((ts[k] as Token).raw.replace(/^0+/, '')) && houseNumber(ts, k, false);
     /** The house number written digit by digit ("4 8 Maple Ave"), from token k in steps of d. */
     const digitByDigit = (k: number, d: 1 | -1): boolean => {
       let run = '';
-      for (let t = ts[k]; t?.digits && t.raw.length === 1 && run.length < 5; k += d, t = ts[k]) { run = d === 1 ? run + t.raw : t.raw + run; if (run.length > 1 && run === house) return true; }
+      for (let t = ts[k]; t?.digits && t.raw.length === 1 && run.length < 5; k += d, t = ts[k]) { run = d === 1 ? run + t.raw : t.raw + run; if (run.length > 1 && houses.has(run)) return true; }
       return false;
     };
     const at = (i: number, end: number, weak: boolean): boolean => {
-      let k = end;
+      let k = end, j = i - 1;
       while (k < end + 2 && ts[k] && NUMBER_WORDS.has((ts[k] as Token).word)) k++;
-      const after = ts[k], before = ts[i - 1];
-      if (house !== null) {
-        if (isHouse(before) || isHouse(after) || digitByDigit(i - 1, -1) || digitByDigit(k, 1)) return true;
-        for (let j = end; j < end + 4; j++) if (isHouse(ts[j]) && !/^(?:uhr|h|pm|am|euros?|eur|km|min|minutes|days|people)$/.test(ts[j + 1]?.word ?? '')) return true;
-      }
+      while (j > i - 4 && ts[j] && !(ts[j] as Token).digits && ((ts[j] as Token).raw.length === 1 || /^(?:bis|ter|on|in|at|der|dem|an|of|the)$/.test((ts[j] as Token).raw))) j--;
+      if (isHouse(j) || isHouse(k) || digitByDigit(i - 1, -1) || digitByDigit(k, 1)) return true;
       if (weak) return false;
-      const other = (t: Token | undefined, sep: string) => !!t?.digits && t.raw.length <= 4 && !a.numbers.has(t.raw) && sep.length <= 3 && !/[.!?\n]/.test(sep);
-      if (house !== null && (other(after, after?.sep ?? '') || other(before, (ts[i] as Token).sep))) return false; // another house on that street
+      for (let n = end; n < end + 4; n++) if (isHouse(n)) return true;
+      // another house on that street: its number right behind, or right before
+      const after = ts[k], ahead = ts[i - 1], sep = (ts[i] as Token).sep;
+      if (houses.size && ((after && /^\s*#?$/.test(after.sep) && after.raw.length <= 4 && houseNumber(ts, k, true)) || (ahead && ahead.raw.length <= 4 && /^,?\s$/.test(sep) && houseNumber(ts, i - 1, true)))) { another = true; return false; }
       if (!common) return true;
-      const context = ts.slice(Math.max(0, i - 7), i).map(t => t.word).join(' ') + ' ' + ts.slice(end, end + 4).map(t => t.word).join(' ');
-      return HOME_WORDS.test(context);
+      const earlier = ts.slice(Math.max(0, i - 7), i).map(t => t.word).join(' '), later = ts.slice(end, end + 4).map(t => t.word).join(' ');
+      return HOME_WORDS.test(`${earlier} ${later}`) && !NOT_THERE.test(earlier);
     };
     for (let i = 0; i < ts.length; i++) {
-      for (const [list, weak] of [[long, false], [short, true]] as const) for (const p of list) {
-        const end = spelled(ts, i, forReading(p, il), false, il);
-        if (end > 0 && at(i, end, weak)) return true;
-      }
+      for (const p of long) { const end = spelled(ts, i, forReading(p, il), false, il); if (end > 0 && at(i, end, false)) return true; }
+      for (const p of short) { const end = spelled(ts, i, forReading(p, il), false, il); if (end > 0 && at(i, end, true)) return true; }
+      for (const p of named) if (spelled(ts, i, forReading(p, il), false, il) > 0) return true;
     }
-    return whole(ts, il);
+    return whole(ts, il) || (!another && !!code?.(ts, il));
   };
 }
 
 function schoolMatcher(value: string): Matcher {
   const ws = words(value), whole = wholePhrase(value);
-  const own = ws.filter(w => !schoolGeneric(collapse(w)) && !ALSO_WORDS.has(collapse(w)));
-  const named = ws.filter(w => !schoolGeneric(collapse(w)));
+  const named = ws.filter(w => !schoolGeneric(collapse(w))), own = named.filter(w => !isCommon(collapse(w)) && !FIGURES.has(collapse(w)));
   if (!named.length) return whole;
-  const saint = ws.some(w => SAINT.has(w)), p = phrase(own.length ? own : named), sure = own.length > 0 && p.text.length >= 5 && !saint;
-  const lead = own.length > 1 && (own[0] as string).length >= 5 ? phrase([own[0] as string]) : null;
-  const schoolNear = (ts: readonly Token[], i: number, end: number): boolean =>
-    ts.slice(Math.max(0, i - 3), i).some(t => SCHOOL_WORDS.has(t.word)) || ts.slice(end, end + 3).some(t => SCHOOL_WORDS.has(t.word));
+  // A street ("Volksschule Neubaugasse"), a saint or a famous person needs the school beside it.
+  const p = phrase(own.length ? own : named), last = own[own.length - 1] ?? '', street = /(?:gasse|strasse|weg|platz|allee|street|road|lane|avenue)$/.test(last);
+  const sure = own.length > 0 && p.text.length >= 5 && !street && !ws.some(w => SAINT.has(w));
+  // one distinctive word of a longer name, next to a word for school ("Regenbogen Grundsch.", "école Jaurès")
+  const single = named.length > 1 ? named.filter(w => w.length >= 4 && (own.includes(w) || FIGURES.has(collapse(w)))).map(w => phrase([w])) : [];
+  if (UNSPACED.test(value)) { const v = words(value).join(''); return ts => ts.map(t => t.raw).join('').includes(v); }
+  const attends = (ts: readonly Token[], i: number): boolean => ts.slice(Math.max(0, i - 4), i).some(t => ATTENDS.has(t.word));
+  /** "école élém. des Glycines", "Village school": nothing but a small word between. */
+  const beside = (ts: readonly Token[], i: number, end: number): boolean => {
+    let k = i - 1;
+    while (k > i - 4 && ts[k] && /^(?:des?|du|la|les|zur|zum|the|of)$/.test((ts[k] as Token).word)) k--;
+    return SCHOOL_WORDS.has(ts[k]?.word ?? '') || (!!(ts[i] as Token).capital && !!ts[end] && near((ts[end] as Token).sep) && SCHOOL_WORDS.has((ts[end] as Token).word));
+  };
+  const schoolNear = (ts: readonly Token[], i: number, end: number): boolean => attends(ts, i) || ts.slice(Math.max(0, i - 3), i).some(t => SCHOOL_WORDS.has(t.word)) || ts.slice(end, end + 3).some(t => SCHOOL_WORDS.has(t.word) || /^(?:pickup|abholung|sortie)$/.test(t.word));
   return (ts, il) => {
     if (whole(ts, il)) return true;
-    const q = forReading(p, il);
+    const q = forReading(p, il), cased = ts.some(t => t.capital);
     for (let i = 0; i < ts.length; i++) {
-      const end = spelled(ts, i, q, true, il);
-      if (end < 0) continue;
-      const next = ts[end];
-      const other = !!next?.digits && next.raw.length <= 4 && next.sep.length <= 3 && !/[.!?\n]/.test(next.sep); // a house number: the street, not the school
-      if (sure && !other) return true;
-      if (saint && SAINT.has(ts[i - 1]?.word ?? '')) return true;
-      if (schoolNear(ts, i, end)) return true;
+      const end = spelled(ts, i, q, true, il), t = ts[i] as Token;
+      if (end > 0) {
+        if (own.length && i === 0 && end === ts.length) return true; // a topic or tag that is only this name
+        if (own.length ? schoolNear(ts, i, end) : beside(ts, i, end) || (attends(ts, i) && (t.capital || !cased))) return true;
+        const next = ts[end];
+        if (own.length && next && /^[1-8]$/.test(next.raw) && ts[end + 1]?.sep === '' && /^[a-d]$/.test((ts[end + 1] as Token).word)) return true; // class 3b
+        const house = !!next && /^\s$/.test(next.sep) && next.raw.length <= 4 && houseNumber(ts, end, true) && !(ts[end + 1]?.sep === '' && !ts[end + 1]?.digits); // the street, not the school
+        const word = cased && !t.capital && !!ts[i - 1] && ARTICLES.has((ts[i - 1] as Token).word); // "les glycines"
+        const some = !!ts[i - 1] && INDEFINITE.has((ts[i - 1] as Token).word); // "ein Schmetterling"
+        if (sure && !house && !word && !some) return true;
+      }
+      for (const w of single) { const e = spelled(ts, i, forReading(w, il), false, il); if (e > 0 && schoolNear(ts, i, e)) return true; }
     }
-    // the first distinctive word of a longer name, next to a word for school ("Regenbogen Grundsch. Buckow")
-    if (lead) for (let i = 0; i < ts.length; i++) { const end = spelled(ts, i, forReading(lead, il), false, il); if (end > 0 && schoolNear(ts, i, end)) return true; }
     return false;
   };
 }
@@ -438,6 +548,8 @@ function matchKinds(texts: readonly string[], matchers: readonly { kind: Private
   for (const t of texts) {
     const s = plain(t);
     readings.push([tokens(s), false]);
+    const inside = s.replace(/<\/?[a-z][^<>]{0,200}>/gi, ''); // the same without HTML tags
+    if (inside !== s) readings.push([tokens(inside), false]);
     // digits written as letters ("O66O"), then letters written as digits ("M0rvanec")
     const d = s.replace(/[\dOoIl|]{3,}/g, w => (/\d/.test(w) ? w.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1') : w));
     if (d !== s) readings.push([tokens(d), false]);
@@ -461,6 +573,7 @@ function unescaped(s: string): string {
   for (let k = 0; k < 3; k++) {
     const t = s.replace(/\\u([0-9a-f]{4})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/\\[nrt]/g, '\n').replace(/\\(["\\/])/g, '$1')
       .replace(/(?:%[0-9a-f]{2})+/gi, m => { try { return decodeURIComponent(m); } catch { return m; } })
+      .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&(?:quot|apos);/gi, "'")
       .replace(/&#(x[0-9a-f]{1,6}|\d{1,7});/gi, (m, n: string) => { const c = /^x/i.test(n) ? parseInt(n.slice(1), 16) : Number(n); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; });
     if (t === s) break;
     s = t;
@@ -499,7 +612,7 @@ function onlyValues(v: unknown, out: string[], depth = 0): void {
 
 /** The list of private values could not be read or used, so nothing can be said about a message. Carries no detail. */
 export class PrivateCheckUnavailable extends Error {
-  constructor() { super('the list of private values could not be read, so nothing is sent'); this.name = 'PrivateCheckUnavailable'; }
+  constructor() { super('Not sent: the list of private values could not be read, so no message can be checked. Tell the owner; sending again will not help.'); this.name = 'PrivateCheckUnavailable'; }
 }
 
 export interface PrivateSource {
@@ -508,25 +621,33 @@ export interface PrivateSource {
   /** More kinds recognised by shape alone (passwords, IBANs...). */
   shapes?: (text: string) => readonly FoundKind[];
 }
-export type PrivateCheck = (r: Pick<Rumor, 'content' | 'tags' | 'created_at'>) => FoundKind[];
+type Message = Pick<Rumor, 'content' | 'tags' | 'created_at'>;
+export interface PrivateCheck {
+  (r: Message): FoundKind[];
+  /** For the owner's screen only: which values on the list were found, so the owner can take a wrong one off. */
+  matched?: (r: Message) => PrivateValue[];
+}
 
 /** The check over a whole message. Throws PrivateCheckUnavailable when the list can't be read: the caller must refuse. */
 export function privateCheck({ values, shapes }: PrivateSource): PrivateCheck {
   let key = '', compiled: ReturnType<typeof compile> = [];
-  return r => {
+  const check: PrivateCheck = r => {
     const texts = messageTexts(r);
     if (!texts.length) return [];
     try {
       const now = values(), k = JSON.stringify(now);
+      if (!Array.isArray(now)) throw new TypeError('not a list');
       if (k !== key) { compiled = compile(now); key = k; }
       const found = new Set<FoundKind>(matchKinds(texts, compiled));
       if (shapes) for (const t of texts) for (const x of shapes(t)) found.add(x);
       return FOUND_KINDS.filter(x => found.has(x));
     } catch { throw new PrivateCheckUnavailable(); }
   };
+  check.matched = r => { try { const texts = messageTexts(r); return values().filter(v => matchKinds(texts, compile([v])).length > 0).map(v => ({ ...v })); } catch { return []; } };
+  return check;
 }
 
 /** What the agent that wrote the draft is told. */
 export function refusalText(kinds: readonly FoundKind[]): string {
-  return `Not sent: the draft contains private information (${kindNames(kinds)}). Write it without that. Only the owner can allow it, for this one message, on their own screen.`;
+  return `Not sent: the draft contains private information (${kindNames(kinds)}). Write it without that. If you see nothing like it in the draft, tell the owner instead of sending it again. Only the owner can allow it, for this one message, on their own screen.`;
 }

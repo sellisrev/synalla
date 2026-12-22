@@ -32,7 +32,7 @@ test('the owner sees the exact message, its recipients and the kinds, and can al
   const a = mk(), to = pk(), r = rumor(leaky);
   refused(() => a.ask(r, to, 'Reply to an author'));
   const [card] = a.held();
-  assert.deepEqual({ ...card, token: '', fp: '' }, { token: '', fp: '', to: [to], summary: 'Reply to an author', kinds: ['address'], content: leaky, tags: [], expires: 1000 + 86400 });
+  assert.deepEqual({ ...card, token: '', fp: '' }, { token: '', fp: '', to: [to], summary: 'Reply to an author', kinds: ['address'], content: leaky, tags: [], expires: 1000 + 86400, matched: list });
   assert.equal(a.release(card.token), null, 'held is not allowed');
   assert.equal(a.answer(card.token, true), 'held', 'the ordinary yes does not cover private values');
   assert.equal(a.release(card.token), null);
@@ -78,8 +78,9 @@ test('a value marked private after the owner\'s yes still stops the message, whi
   a.answer(token, true); now.push(...list);
   assert.equal(permitSend(rumor(leaky), to, [], a).ok, false);
   assert.equal(a.release(token), null);
-  assert.deepEqual(a.held().map(c => [c.token, c.kinds]), [[token, ['address']]]);
-  a.allowPrivate(token, true); assert.equal(a.release(token).rumor.content, leaky);
+  const [card] = a.held();
+  assert.deepEqual(card.kinds, ['address']); assert.notEqual(card.token, token, 'the token the agent knows is worthless now');
+  assert.equal(a.allowPrivate(token, true), 'unknown'); a.allowPrivate(card.token, true); assert.equal(a.release(card.token).rumor.content, leaky);
 });
 
 test('if another kind turns up between showing the card and the answer, the owner is asked again', () => {
@@ -87,11 +88,11 @@ test('if another kind turns up between showing the card and the answer, the owne
   refused(() => a.ask(rumor(leaky + ', Morvanec'), pk(), 's'));
   const { token } = a.held()[0]; now.push({ kind: 'name', value: 'Morvanec' });
   assert.equal(a.allowPrivate(token, true), 'held');
-  assert.deepEqual(a.held()[0].kinds, ['address', 'name']);
-  assert.equal(a.allowPrivate(token, true), 'yes');
+  assert.deepEqual(a.held()[0].kinds, ['address', 'name']); assert.equal(a.allowPrivate(token, true), 'unknown', 'a second click on the old card');
+  assert.equal(a.allowPrivate(a.held()[0].token, true), 'yes');
 });
 
-test('after five unanswered refusals no further draft is looked at, so refusals can\'t be used to guess a value', () => {
+test('after five unanswered refusals no further draft is looked at, which bounds guessing', () => {
   const a = mk();
   for (let i = 0; i < 5; i++) refused(() => a.ask(rumor(`Zieglergasse 41 ${'x'.repeat(i + 1)}`), pk(), 's'));
   const hit = refused(() => a.ask(rumor('Zieglergasse 41 again'), pk(), 's')), miss = refused(() => a.ask(rumor('Hello'), pk(), 's'));
@@ -103,8 +104,28 @@ test('after five unanswered refusals no further draft is looked at, so refusals 
 
 test('the same draft twice is one question to the owner', () => {
   const a = mk(), to = pk();
-  refused(() => a.ask(rumor(leaky), to, 's')); refused(() => a.ask(rumor(leaky), to, 's'));
+  refused(() => a.ask(rumor(leaky), to, 's')); refused(() => a.ask(rumor(leaky), to, 's')); refused(() => a.ask(rumor(leaky, { created_at: 1_800_000_009 }), to, 's'));
   assert.equal(a.held().length, 1);
+  for (const at of [1, 2]) refused(() => a.ask(rumor(JSON.stringify({ topic: 'zieglergasse 41', at })), to, 's'));
+  assert.equal(a.held().length, 2);
+});
+
+test('twenty open drafts are the limit, so wrong guesses are not free either', () => {
+  const a = mk(); let token;
+  for (let i = 0; i < 20; i++) token = a.ask(rumor(`Hello ${i}`), pk(), 's');
+  assert.deepEqual(refused(() => a.ask(rumor('Hello'), pk(), 's')).kinds, []);
+  assert.equal(a.held().length, 0); a.answer(token, false); assert.ok(a.ask(rumor('Hello'), pk(), 's'));
+});
+
+test('answers of a standing rule: three waiting for one person, fifteen in all', () => {
+  const a = mk(), hold = (to, i) => a.hold(rumor(`${leaky} ${'x'.repeat(i + 1)}`), to, 's', ['address'], 'rule'), one = pk();
+  assert.deepEqual([0, 1, 2, 3].map(i => hold(one, i) !== null), [true, true, true, false]);
+  assert.equal(Array.from({ length: 20 }, (_, i) => hold(pk(), i)).filter(Boolean).length, 12);
+});
+
+test('a hook that returns no list stops everything; a message too long to check is not taken', () => {
+  for (const v of [undefined, null, {}]) assert.throws(() => mk({ check: privateCheck({ values: () => v }) }).ask(rumor('Hi'), pk(), 's'), PrivateCheckUnavailable);
+  assert.throws(() => mk().ask(rumor('x'.repeat(70000)), pk(), 's'), /too long/);
 });
 
 test('a standing rule does not cover a private value', () => {

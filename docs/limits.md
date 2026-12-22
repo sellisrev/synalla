@@ -34,6 +34,16 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | No forward secrecy | NIP-44 can't protect past mail if a key leaks. Long conversations belong in MLS |
 | Relays see the recipient | A gift wrap hides the sender and content, not the recipient key, size or rough time |
 
+## Private values (`src/private_values.ts`)
+| Limit | What it means |
+|---|---|
+| Only the values on the owner's list | A value the owner hasn't marked and the memory doesn't know passes |
+| Written forms, not meaning | Paraphrase, translation, digits in words, initials and encoded text pass. `docs/trust-labels.md` lists them with measured rates |
+| English, German and French | The words that show a name is meant as a person, and the street and school words, are in these languages |
+| Namesakes are refused | Another person with a private first name or surname is held for the owner's yes |
+| The owner's screen must stay the owner's | `held()` and `allowPrivate()` are ordinary functions: the program around the member must offer them on the owner's screen only |
+| Inbox lists | The addresses of the owner's own relays are published as configured, without this check |
+
 ## Offers (`src/offers.ts`)
 | Limit | What it means |
 |---|---|

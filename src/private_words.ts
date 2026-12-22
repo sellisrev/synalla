@@ -4,56 +4,91 @@
 // Word lists for the check on private values (private_values.ts), in English, German and French. Every word is
 // written folded: lower case, no accents, ae/oe/ue and umlauts as a/o/u, sharp s as ss.
 
+import { COUNTED_WORDS } from './private_common.ts';
+
 /** ä, ae and a become one spelling (also ö, ü), on both sides of every comparison: "ue" in "rue" and "blue" too. */
 export const collapse = (s: string): string => s.replace(/([aou])e/g, '$1');
 const set = (s: string): ReadonlySet<string> => new Set(s.split(/\s+/).filter(Boolean).map(collapse));
 
-/** First names and surnames that are also everyday words, months, trades, nationalities or cities. */
-export const ALSO_WORDS = set(`
-  rose mark may april june august summer autumn winter spring joy hope faith grace will bill art max min pat rob sue gene drew chase chance dawn eve
-  frank grant jack jay ray guy dean earl duke prince king knight bishop pope page baker cook carter cooper mason miller smith taylor turner walker
-  hunter fisher fischer butler porter potter shepherd archer gardener gardner farmer forester brewer barber butcher carpenter weaver driver sailor
-  brown black white green grey gray gold silver blue red rusty amber ruby pearl jade opal iris lily daisy violet ivy heather hazel holly olive
-  ginger basil sage rosemary poppy clover fern willow ash birch oak rowan forest woods wood field fields hill hills brook brooks lake rivers river
-  stone rock cliff glen dale marsh moor heath lane street church bell ball banks bank bush price rich young old long short strong sharp swift wise
-  noble moody savage gentle best love lovely day knight night noon star sterling sunny skye stormy rain snow frost major minor sergeant buck bird
-  robin wren martin swan crane finch hawk drake fox wolf lamb bull pike fish crab bass ham bacon rice berry cherry peach plum apple bean pepper
-  curry salt angel christian norman german french english scott welsh holland england ireland france poland israel jordan india china chad kenya
-  georgia virginia carolina dakota montana austin dallas houston denver phoenix lincoln washington madison jackson charlotte sydney melbourne perth
-  london york chester bath reading derby lancaster kent essex sussex paris berlin wien vienna graz linz salzburg innsbruck bregenz villach wels
-  steyr hamburg bremen essen worms trier ulm koln cologne bonn frankfurt hannover hanover dresden leipzig munchen munich nurnberg augsburg
-  regensburg passau landau speyer kassel siegen hagen herne minden bern basel zurich genf geneva lausanne luzern lyon lille nancy nice nantes
-  tours metz brest caen rennes orleans troyes valence vienne florence siena roma rome milan verona vero lisbon lissabon madrid barcelona valencia
-  dublin cork galway belfast oslo prag prague budapest warsaw moscow athens boston chelsea brooklyn bronx savannah cheyenne
-  bauer koch schmied schmidt backer becker metzger fleischer muller zimmermann schreiner tischler maurer maler schlosser weber schneider schuster
-  schafer hirt jager forster gartner gerber kellner wirt richter schulze schultheiss vogt meier hofmann kaufmann kramer wagner sattler binder
-  konig kaiser herzog graf furst ritter junker papst bischof abt pfarrer engel teufel gott wolf fuchs lowe bar hase haas hahn vogel falk adler
-  sperling fink specht habicht storch krahe rabe lamm kalb ochs stier ross pferd hund katz maus frosch krebs hecht karpf biene kafer stein berg
-  thal tal bach see wald busch baum linde eiche birke tanne ast zweig blatt blum blume rosen lilie nelke apfel birne kirsch nuss korn weizen
-  gerste hafer brot kuchen zucker honig salz pfeffer klein gross lang kurz dick dunn schnell stark schon jung alt neu neumann schwarz weiss
-  braun rot roth grun grau blau gold silber eisen stahl kupfer sommer winter herbst fruhling lenz sonntag montag freitag samstag marz mai juni
-  morgen abend nacht tag stern sonne mond sturm regen schnee reif frost feuer brand kohl kraut ruben bohne erbs reis hammer nagel beil keil
-  schild speer degen pfeil bogen beck brunner burger hof hofer huber haus hauser kirchner glock kreuz ernst frei froh lieb liebe treu friede
-  heil heiland selig christ heide franz hans horst wiese acker feld gras moos torf sand lehm kern kunst gut reich arm
-  petit petite grand grande gros legrand leblanc lebrun lenoir blanc blanche noir brun roux rousseau vert boulanger berger bergere marchand
-  meunier fournier charpentier tailleur tisserand chevalier roi reine leroy prince comte duc abbe moine pape moulin fontaine riviere lac mer
-  montagne vallee bois foret chene chataigne pin pins pommier poirier prune cerise fraise olive orange citron violette marguerite capucine
-  jacinthe hortense clemence prudence constance victoire gloire aurore aube avril juillet dimanche noel pascal parfait bon bonne beau belle
-  joli jolie juste clair claire colombe merle corbeau faucon renard loup agneau chevre cheval lion rayon soleil lune etoile neige pluie vent
-  pierre roche rocher sable terre ciel paix joie espoir ange saint sainte clement constant severe modeste desire aime amour marin martial
-  mars val dupont pont porte maison chateau ferme jardin rue place marche prix loi foi vie fort faible gay gentil sage lesage vaillant
-  jan ben kim ken don dan ron sam tim tom ted ned nick dick rod rich wes wade bob bo jo li le la an en al ed hal lee lin ling sun son song hope
-  melody harmony carol dolly penny buddy buster sandy candy mandy cliff clay miles pierce skip chip rusty randy bonny merry gay glad jolly
-  mercedes porsche ford bentley austin royce tesla ferrari diesel bosch siemens dyson aldi hofer lidl spar billa penny
-  era alma nova luna stella viola aria sol paz luz mar rio leo gemini taurus eden zion asia europa alba bianca chiara
-  tilleul tilleuls marronnier marronniers platane platanes peuplier peupliers acacia acacias lilas roses regenbogen sonnenschein rainbow sunshine`);
-
-/** Those of them that are places: "Berlin's parks" says nothing about a person called Berlin. */
-export const PLACES = set(`holland england ireland france poland israel jordan india china chad kenya georgia virginia carolina dakota montana austin dallas houston denver phoenix lincoln
+/**
+ * Words that are written with a capital in ordinary use too: months, days, places, well-known companies. A name among
+ * them counts only with words around it that show a person.
+ */
+export const FIXED = set(`
+  january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday
+  spring summer autumn winter easter christmas noel paques
+  janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre lundi mardi mercredi jeudi vendredi samedi dimanche
+  januar janner jan februar feber marz juni juli oktober dezember montag dienstag mittwoch donnerstag freitag samstag sonntag fruhling sommer herbst ostern weihnachten
+  holland england ireland france poland israel jordan india china chad kenya georgia virginia carolina dakota montana austin dallas houston denver phoenix lincoln
   washington madison jackson charlotte sydney melbourne perth london york chester bath reading derby lancaster kent essex sussex paris berlin wien vienna graz linz salzburg innsbruck
   hamburg bremen essen worms trier ulm koln cologne bonn frankfurt hannover hanover dresden leipzig munchen munich nurnberg augsburg regensburg passau bern basel zurich genf geneva
   lausanne luzern lyon lille nancy nice nantes tours metz brest rennes orleans florence siena roma rome milan verona lisbon madrid barcelona valencia dublin cork galway belfast oslo
-  prag prague budapest warsaw moscow athens boston chelsea brooklyn savannah europa asia rio`);
+  prag prague budapest warsaw moscow athens boston chelsea brooklyn savannah europa asia rio steyr wels villach bregenz kassel siegen hagen speyer landau caen troyes valence vienne sofia
+  odessa victoria adelaide lourdes namur liege bruges gent ghent luxembourg quebec montreal toronto vancouver ottawa halifax
+  wiener berliner hamburger frankfurter nurnberger salzburger schweizer deutsch deutsche bayer british american austrian european irish canadian australian indian swiss kiel
+  miele otto renault porsche mercedes ford bentley royce tesla ferrari bosch siemens dyson aldi hofer lidl spar billa penny claude alexa siri google amazon apple orange
+`);
+/** The same for German text, where every noun has a capital. */
+export const NOUNS = set(`
+  bauer koch schmied schmidt backer becker metzger fleischer muller zimmermann schreiner tischler maurer maler schlosser weber schneider schuster schafer hirt jager forster fischer
+  gartner gerber kellner wirt richter schulze vogt meier hofmann kaufmann kramer wagner sattler binder bucher buch lehrer arzt pfarrer burger brunner berger huber
+  konig kaiser herzog graf furst ritter junker papst bischof abt engel teufel gott wolf fuchs lowe hase haas hahn vogel falk adler sperling fink specht habicht storch krahe rabe
+  lamm kalb ochs stier ross pferd hund katz katze maus frosch krebs hecht karpf biene kafer stein berg thal tal bach see wald busch baum linde eiche birke tanne ast zweig blatt blum
+  blume rosen rose lilie nelke apfel birne kirsch nuss korn weizen gerste hafer brot kuchen zucker honig salz pfeffer weg zeit freund platz bild stock gluck kind kraft haus hauser
+  garten park bank post tor turm tisch stuhl fenster dach keller wand feld wiese acker moos torf sand lehm kern kunst morgen abend nacht tag stern sonne mond sturm regen schnee reif
+  frost feuer brand kohl kraut bohne erbse reis hammer nagel beil keil schild speer degen pfeil bogen beck hof kirche kirchner glocke kreuz friede heil heiland christ heide freude
+  hoffnung mut stolz ruhe spiel ball licht luft wasser fluss meer insel land stadt dorf strasse markt laden schule klasse lied ton stimme wort satz seite blau gelb gold silber eisen
+  stahl kupfer glas holz papier leder wolle seide hut rock schuh hand fuss kopf herz auge ohr mund nase haar bein arm bruder schwester vater mutter mann frau junge madchen familie
+  strauss kranz zahn zoll kessel krug pfau teich rad riegel tur weide eis trost wache speck kase neubau altbau schloss burg brunnen quelle kissen kasten topf pfanne becher gabel loffel messer
+  arbeit woche monat jahr stunde minute preis geld rechnung brief karte schlussel ordnung angebot auftrag termin anfang ende
+`);
+
+
+const COMMON = set(`${COUNTED_WORDS}
+  hope faith grace joy will mark art bill rob sue drew chase chance dawn eve grant jay guy dean earl duke prince king knight bishop pope page baker cook carter cooper
+  mason miller smith taylor turner walker hunter fisher butler porter potter shepherd archer gardener gardner farmer brewer barber butcher carpenter weaver driver sailor harper piper
+  brown black white green grey gray blue red rusty amber ruby pearl jade opal iris lily daisy violet ivy heather hazel holly olive ginger basil sage rosemary poppy clover fern willow
+  ash birch oak rowan forest woods wood fields hill hills brook brooks lake rivers river stone rock cliff glen dale marsh moor heath lane church bell banks bush price young long short
+  strong sharp swift wise noble moody savage gentle best love lovely day night noon star sterling sunny sky skye stormy rain snow major minor sergeant buck bird robin wren martin swan
+  crane finch hawk drake fox lamb bull pike fish crab bass ham bacon rice berry cherry peach plum bean pepper curry salt angel christian norman german french english scott welsh melody
+  harmony carol dolly buddy buster sandy candy cliff clay miles pierce skip chip merry gay glad jolly nova aria sol paz luz mar gemini alba penny max min 
+  little case close park hall house garden key post quick small power cross read rich old summers winters parks reed rush wells ward webb west east north south fair field gates gold lord
+  marsh nurse parsons pound power quill rivers rook sadler shore speed spear steel summit temple tower town trout vale vine wall ware waters wheat wheeler winner wright bright child
+  ale barn bond boot bond bough bowman brand bridge brush bucks burn camp cash chandler chapel coffin cotton counts cross dance dear dell dodge fairy falls fleet flood flower flowers
+  foot fry gale gill golden good goodman grove hand hardy hart hawkins head hood horn hurst joiner kettle keys leaf lemon light lock love march mead mercer merchant money monk moss
+  nail north oakes pack palmer payne peel penny pitt plant plum pool powers proctor pry rains ranger rose sales sanders seal sharpe silver singer skinner slate snell sparks spencer
+  spicer springs squire stamp stern street style swain sweet tanner teller thorn tiller trout tucker usher vane walls warden waterman weeks whale wild wilde winter wolfe worth yard
+  tiger lucky happy crystal destiny trinity heaven princess honey sugar coco ella come dodo mills glass booth cole bridges stones sands buckle nash kiss beer bloom fuller mallet hoover victor
+  bonnet colin bouvier couturier potier bouquet buisson doux gilet carre fleur fleurs ambre papillon papillons etoiles rau kuhn teuer durr wirbelwind schmetterling marienkafer pusteblume zwerg zwerge
+  le la les un une des du de au aux et ou mais donc car ni que qui quoi dont dans sur sous avec sans pour par chez vers entre apres avant pendant depuis jusque comme si quand lorsque
+  petit petite grand grande gros grosse blanc blanche noir noire roux rousse vert verte rouge jaune gris brun brune bleu boulanger berger bergere marchand marchande meunier fournier
+  charpentier tailleur tisserand chevalier roi reine comte duc abbe moine pape moulin fontaine riviere lac mer montagne vallee bois foret chene chataigne pin pins pommier poirier prune
+  cerise fraise citron violette marguerite capucine jacinthe hortense clemence prudence constance victoire gloire aurore aube parfait bon bonne beau belle joli jolie juste clair claire
+  colombe merle merles corbeau faucon renard loup agneau chevre cheval lion lionne rayon soleil lune etoile neige pluie vent pierre roche rocher sable terre ciel paix joie espoir ange
+  saint sainte clement constant severe modeste desire aime amour marin martial val pont porte maison chateau ferme jardin rue place marche prix loi foi vie fort faible gentil sage
+  vaillant voisin voisine parent parents roman romans page pages leger legere boucher printemps ete automne hiver cote cotes livre livres lettre lettres ecole eleve eleves francais
+  francaise musique village centre ville villes notre dame natation piscine olivier oliviers glycine glycines tilleul tilleuls marronnier marronniers platane platanes peuplier peupliers
+  acacia acacias lilas roses genet genets cerisier cerisiers tanneur tanneurs homme hommes femme femmes jeune jeunes vieux vieille fille filles fils garcon garcons enfant enfants frere
+  soeur pere mere oncle tante cousin cousine ami amie amis gens monde jour jours soir soiree matin midi nuit semaine mois annee heure heures minute temps travail fete anniversaire
+  cadeau repas pain lait eau vin fromage gateau pomme poire table chaise lit chambre cuisine fenetre mur toit sol cle cles voiture velo train bus avion route chemin pied main tete
+  coeur oeil yeux nez bouche bras jambe dos merci bonjour salut oui non tres bien mal plus moins aussi encore toujours jamais souvent parfois ici tout tous toute rien quelque chose
+  faire dire voir venir aller prendre mettre donner parler lire ecrire jean lens gens lois ors art arts
+  und oder aber wenn weil dass nicht auch noch schon sehr gut klein kleine kleiner gross grosse grosser lang lange langer kurz dick dunn schnell stark schon jung alt neu neue neuer
+  schwarz weiss braun rot grun grau ernst frei froh lieb liebe treu selig heiss kalt warm sauer suss reich arm hart weich leicht schwer hell dunkel fromm klug bunt
+  lowenzahn sonnenblume sonnenschein regenbogen rainbow sunshine sunflower dandelion daycare ladybird caterpillar
+`);
+/** Ordinary words in lower case. With a capital inside a sentence ("I met Grace") such a word is most likely a name. */
+export const isCommon = (w: string): boolean => COMMON.has(w) || FIXED.has(w) || NOUNS.has(w);
+
+/** A name followed by s that is itself another name or a word: not the genitive of the shorter one. */
+export const NAME_WITH_S = set(`lucas lukas jonas nicolas niklas nicholas andreas elias tobias mathias matthias thomas james agnes ines hans lars alexis charles georges jules jacques yves chris
+  dennis louis lois philips jeans lens this gens klaus claus boris doris iris janis joris marcus markus marius morris otis silas travis curtis davis harris lewis evans jones williams
+  jacobs edwards roberts richards peters phillips simons stevens daniels collins hughes rhys tess jess bess ross russ gus`);
+
+/** "ein Pfau", "un colin": never before a name, not even in dialect. */
+export const INDEFINITE = set('a an un une ein eine einen einem einer eines kein keine keinen');
+/** Before a noun, never before a name (outside dialect): "a rose", "der Koch", "les tilleuls". */
+export const ARTICLES = set('a an the this that these those some any every each no un une le la les l des du au aux ce cette ces cet der die das den dem des ein eine einen einem einer eines kein keine dieser diese dieses jeder jede jedes beim im am zum zur vom ins ans');
 
 /** Lower-case names and small words around a name. */
 export const PARTICLES = set('de du des del della di da do dos la le les el al van von vom zu zur zum der den dem ter ten und and et y bin ibn mac mc o d l st sankt jr sr dr mr mrs ms herr frau mme');
@@ -63,23 +98,30 @@ export const CALLED = set('called named heisst heissen namens nennt genannt appe
 /** A family word or title just before a capitalised name. */
 export const PERSON_BEFORE = set(`daughter son child kid girl boy baby toddler wife husband partner spouse mother father mum mom mama papa dad brother sister twin twins niece nephew
   cousin aunt uncle grandma grandpa granny nan godson goddaughter stepson stepdaughter family familie famille mr mrs ms miss mister dr herr herrn frau mme mlle monsieur madame mademoiselle
-  tochter sohn kind madchen bub junge kleine kleiner kleinen mann bruder schwester mutter vater oma opa enkel enkelin neffe nichte tante onkel
-  fille fils enfant bebe femme mari frere soeur mere pere grand-mere cousine neveu tante oncle petite petit hi hello dear hallo liebe lieber bonjour chere cher
-  little eldest youngest oldest alteste jungste ainee aine cadette cadet`);
+  tochter sohn kind madchen bub junge jungster altester mann bruder schwester mutter vater oma opa enkel enkelin neffe nichte tante onkel
+  fille fils enfant bebe femme mari frere soeur mere pere grand-mere cousine neveu tante oncle
+  eldest youngest oldest alteste jungste ainee aine cadette cadet`);
+/** Greetings: a person follows, unless it is a day, a month or a town. */
+export const GREETING = set('hi hello dear hallo liebe lieber bonjour chere cher salut');
 /** A verb or word just after a capitalised name that says it is a person. */
-export const PERSON_AFTER = set(`loves likes wants hates enjoys prefers starts started attends goes went learns learned knows reads speaks says said thinks needs has turns turned plays misses cannot
-  liebt mag mochte will geht ging lernt kann kennt liest spricht sagt denkt braucht hat wird wurde spielt kommt besucht beginnt fangt freut schlaft isst
-  aime adore veut va apprend sait lit parle dit pense joue commence entre rentre prefere mange dort family familie and's`);
+export const PERSON_AFTER = set(`loves likes wants hates enjoys prefers attends learns learned knows reads speaks thinks plays misses sleeps eats asks told asked
+  liebt mag mochte lernt kennt liest spricht denkt spielt besucht freut schlaft isst fragt bekommt schreibt malt singt
+  aime adore veut apprend sait lit parle pense joue prefere mange dort ecrit dessine chante family familie famille`);
+/** Verbs that also follow a thing, a month or a city; they show a person only after a word that is none of those. */
+export const PERSON_AFTER_LOOSE = set(`starts started goes went says said turned comes came gets
+  geht ging sagt kommt kam beginnt fangt va dit entre rentre commence vient`);
 export const AFTER_PICKUP = set('picking pick picked collect collecting meet abholen hole holen chercher recuperer drop dropping bring bringing take taking');
 /** What one does with a person: ask Art, text Jo. */
 export const ADDRESSED = set('ask asking tell telling text texting ring email frag fragen demande demander appelle appeler');
+/** Belongings and relatives after a German genitive ("Merles Geburtstag"). */
+export const OWNED = set('geburtstag schule hund katze fahrrad zimmer lehrerin lehrer klasse freund freundin freunde party oma opa mutter vater mama papa bruder schwester tasche jacke handy nummer adresse kindergarten sachen termin');
 export const YEARS = set('years year yrs yo y jahre jahr jahrige ans an and und et months monate mois now jetzt');
 export const SIGN_OFF = set('regards best thanks thank you cheers love yours sincerely gruss grusse grussen mfg lg vg danke cordialement merci bises bisous amicalement');
 
 /** Street words and their usual short forms. */
 export const STREET_TYPES: readonly (readonly string[])[] = [
-  ['strasse', 'str'], ['street', 'st'], ['road', 'rd'], ['avenue', 'ave', 'av'], ['boulevard', 'bd', 'blvd', 'boul'], ['lane', 'ln'], ['drive', 'dr'], ['place', 'pl'],
-  ['platz', 'pl'], ['square', 'sq'], ['gasse', 'g'], ['court', 'ct'], ['terrace', 'ter', 'terr'], ['crescent', 'cres'], ['close', 'cl'], ['gardens', 'gdns'], ['weg', 'wg'], ['allee'],
+  ['strasse', 'str', 'strs'], ['street', 'st'], ['road', 'rd'], ['avenue', 'ave', 'av'], ['boulevard', 'bd', 'blvd', 'boul'], ['lane', 'ln'], ['drive', 'dr'], ['place', 'pl'],
+  ['platz', 'pl'], ['square', 'sq'], ['gasse', 'g'], ['court', 'ct'], ['terrace', 'ter', 'terr'], ['crescent', 'cres'], ['close', 'cl'], ['gardens', 'gdns'], ['weg', 'wg', 'w'], ['view', 'vw'], ['park', 'pk'], ['grove', 'gr'], ['parkway', 'pkwy'], ['circle', 'cir'], ['highway', 'hwy'], ['allee', 'all'],
   ['rue', 'r'], ['chemin', 'ch'], ['impasse', 'imp'], ['quai'], ['ring'], ['gurtel'], ['kai'], ['ufer'], ['hof'], ['way'], ['row'], ['parade'], ['route', 'rte'], ['passage'],
 ];
 /** Street names (without their street word) found in many towns, or shopping streets everybody writes about. */
@@ -90,13 +132,32 @@ export const COMMON_STREETS = set(`main high church park station school mill mar
   delagare gare deleglise eglise principale grande grandrue delamairie mairie delapaix derivoli rivoli deschampselysees champselysees delarepublique republique victorhugo jeanjaures delaliberte
   desecoles delecole pasteur saintmichel sainthonore dufaubourgsainthonore haussmann delopera dumarche nationale neuve`);
 /** Parts of an address that are not the street. */
-export const UNIT_WORDS = set('flat apt apartment unit suite floor fl top stiege stock tur door haus house block building bldg appartement appt etage esc bat batiment porte c co bis nr no number nummer hausnummer num numero wohnung');
+export const UNIT_WORDS = set('flat app bte boite room apt apartment unit suite floor fl top stiege stock tur door haus house block building bldg appartement appt etage esc bat batiment porte c co bis nr no number nummer hausnummer num numero wohnung');
+/** Words inside a street name and their short forms. */
+export const INNER_FORMS: readonly (readonly string[])[] = [
+  ['saint', 'st'], ['sainte', 'ste'], ['sankt', 'st'], ['general', 'gal', 'gen'], ['doctor', 'dr'], ['docteur', 'dr'], ['doktor', 'dr'], ['marechal', 'mal'], ['president', 'pdt', 'pres'],
+  ['professor', 'prof'], ['professeur', 'pr'], ['north', 'n'], ['south', 's'], ['east', 'e'], ['west', 'w'], ['faubourg', 'fbg', 'fg'], ['mount', 'mt'], ['fort', 'ft'],
+];
+/** Titles and compass points people leave out. */
+export const INNER_OPTIONAL = set('general gal dr doctor docteur doktor prof professor n s e w north south east west');
+/** After a number, these say it counts or dates something, so it is no house number. */
+export const COUNTED_AFTER = set(`uhr h am pm heures heure hrs hours hour minutes minute minuten min mins sec seconds days day tage tag jours weeks woche wochen semaines months monate mois years jahre ans
+  euro euros eur usd chf gbp dollars pounds pfund franken km m meter metres meters metre miles mile kg people personen personnes kids kinder enfants places platze times mal fois percent prozent
+  january february march april may june july august september october november december januar janner februar marz mai juni juli oktober dezember
+  janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre jan feb mar apr jun jul aug sep sept oct okt nov dec dez`);
+export const MONTHS = set(`january february march april may june july august september october november december januar janner februar marz mai juni juli oktober dezember
+  janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre jan feb mar apr jun jul aug sep sept oct okt nov dec dez`);
+export const FLOOR_AFTER = set('floor stock og etage stiege top tur st nd rd th e er eme ieme ter ten');
 export const NUMBER_WORDS = set('nr no number nummer hausnummer num numero n');
 
 /** Words about a school that do not say which one. */
-export const SCHOOL_WORDS = set(`volksschule vs schule schulen volkssch grundsch gs ec school schools primary elementary junior senior high secondary middle grundschule gymnasium kindergarten kita krippe hort mittelschule hauptschule
+export const SCHOOL_WORDS = set(`ec elem volksschule vs schule schulen volkssch grundsch gs ec school schools primary elementary junior senior high scoil secondary middle grundschule gymnasium kindergarten kita krippe hort mittelschule hauptschule
   realschule gesamtschule oberschule nms ms ahs hak htl bg brg ecole maternelle elementaire primaire college lycee creche nursery preschool playschool academy national infant infants boys girls
-  creche campus klasse class grade montessori waldorf steiner international bilingual bilingue community catholic public private privat private prive privee`);
+  creche campus klasse class grade montessori waldorf steiner international bilingual bilingue community catholic public private privat private prive privee university universitat universite uni hochschule fakultat faculte campus swimming music musikschule`);
+/** What a child does with a school: "starts at", "geht in die", "entre à". */
+export const ATTENDS = set('starts start starting goes go going attends attend attending enrolled joins joining geht gehen besucht besuchen kommt startet beginnt eingeschult va vont entre entrent inscrit inscrite scolarise pickup pick picking drop dropping dropped abholen bringen rentree pupil student eleve');
 export const SAINT = set('st saint sainte ste sankt');
+/** People schools are named after everywhere: such a name needs the school beside it. */
+export const FIGURES = set('victor hugo jules ferry jean jaures louis pasteur goethe schiller kennedy lincoln einstein marie pierre curie moliere mozart beethoven washington jefferson roosevelt sacre coeur sacred heart joseph marie mary josef johannes martin luther king anne frank saint exupery');
 const SCHOOL_FILLER = set('de du des la le les l der die das den dem of the and und et in im am an zu a s');
 export const schoolGeneric = (w: string): boolean => SCHOOL_WORDS.has(w) || SCHOOL_FILLER.has(w) || SAINT.has(w) || w.length < 2;

@@ -823,9 +823,12 @@ export class MemoryStore {
     return true;
   }
 
-  /** Facts that hold now, for the list of private values (private_values.ts): not replaced since, not merely considered. */
-  currentFacts(): Pick<Fact, 'subject' | 'predicate' | 'object'>[] {
-    return this.#db.prepare(`SELECT subject, predicate, object FROM facts WHERE superseded_on IS NULL AND (status IS NULL OR status = 'true') ORDER BY fid`).all() as Pick<Fact, 'subject' | 'predicate' | 'object'>[];
+  /**
+   * Facts for the list of private values (private_values.ts), those that hold now first. Replaced ones are included: the
+   * address before the last move is private too, and a wrong new fact must not take the real value off the list.
+   */
+  privateFacts(): Pick<Fact, 'subject' | 'predicate' | 'object'>[] {
+    return this.#db.prepare(`SELECT subject, predicate, object FROM facts WHERE status IS NULL OR status = 'true' ORDER BY superseded_on IS NOT NULL, fid`).all() as Pick<Fact, 'subject' | 'predicate' | 'object'>[];
   }
 
   /** What the owner added to, or took off, the list of private values. Throws when it can't be read. */

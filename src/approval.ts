@@ -19,7 +19,7 @@
 // screen only, never as a tool a model can call.
 
 import { eventId, randomHex, sha256Hex } from './event.ts';
-import { PrivateCheckUnavailable, kindNames, refusalText, type FoundKind, type PrivateCheck } from './private_values.ts';
+import { PrivateCheckUnavailable, kindNames, refusalText, type FoundKind, type PrivateCheck, type PrivateValue } from './private_values.ts';
 import type { Rumor } from './seal.ts';
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -82,16 +82,24 @@ export interface Approval {
 }
 
 /** What the owner's screen shows for a held message: everything that would be sent, and why it was held. */
-export interface HeldCard { token: string; fp: string; to: string[]; summary: string; kinds: FoundKind[]; content: string; tags: string[][]; expires: number }
+export interface HeldCard { token: string; fp: string; to: string[]; summary: string; kinds: FoundKind[]; content: string; tags: string[][]; expires: number;
+  /** The values on the owner's list that were found, so the owner can take a wrong one off. */
+  matched: PrivateValue[] }
 
-/** At most this many held messages wait for the owner, counted apart for drafts and for standing rules. */
+/** At most this many held drafts wait for the owner. */
 export const MAX_HELD = 5;
+/** At most this many ordinary drafts wait for the owner. */
+export const MAX_OPEN = 20;
+/** Held answers of standing rules: at most this many to one person, and in all. */
+const MAX_HELD_RULE = { each: 3, all: 15 };
+/** Longer messages are not taken: relays refuse them, and checking them would stall the home. */
+const MAX_CHARS = 65536;
 
 /** A draft was not put to the owner because of a private value. Safe to show to the agent: kinds only, no token. */
 export class PrivateValueRefused extends Error {
   readonly kinds: FoundKind[];
   constructor(kinds: FoundKind[]) {
-    super(kinds.length ? refusalText(kinds) : `Not sent: ${MAX_HELD} drafts with private information already wait for the owner. No further draft is taken until the owner has answered one on their own screen.`);
+    super(kinds.length ? refusalText(kinds) : 'Not sent: too many drafts already wait for the owner. No further draft is taken until the owner has answered one on their own screen.');
     this.name = 'PrivateValueRefused';
     this.kinds = kinds;
   }
@@ -103,6 +111,13 @@ function copyRumor(r: Rumor): Rumor {
 
 function copyApproval(a: Approval): Approval {
   return { ...a, to: [...a.to], left: [...a.left], rumor: copyRumor(a.rumor), ...(a.kinds ? { kinds: [...a.kinds] } : {}), ...(a.allowed ? { allowed: [...a.allowed] } : {}) };
+}
+
+/** What a message says, without when it was written and, for a rule's answer, without the ask it answers. */
+function undated(r: Rumor, from: 'draft' | 'rule'): string {
+  let content = r.content;
+  try { const o: unknown = JSON.parse(content); if (o && typeof o === 'object' && !Array.isArray(o)) { delete (o as Record<string, unknown>)['at']; content = JSON.stringify(o); } } catch { /* plain text */ }
+  return JSON.stringify([r.kind, content, from === 'rule' ? [] : r.tags]);
 }
 
 export class Approvals {
@@ -122,25 +137,27 @@ export class Approvals {
 
   /**
    * Put a message to the owner. Returns the token their screen answers with. A message with a private value is held
-   * instead and PrivateValueRefused is thrown. Once MAX_HELD held drafts wait, every draft is refused alike: otherwise
-   * an agent could learn a value by trying drafts and watching which are refused.
+   * instead and PrivateValueRefused is thrown. Once MAX_HELD held drafts or MAX_OPEN others wait, every draft is refused
+   * alike. That bounds how many guesses an agent can try unseen; a refusal still tells it that a guess was right.
    */
   ask(rumor: Rumor, to: string | readonly string[], summary: string): string {
     if (!isBareRumor(rumor)) throw new TypeError('only a bare rumor whose id matches its fields can be approved');
     const list = recipientList(to);
-    if (this.waiting('draft').length >= MAX_HELD) throw new PrivateValueRefused([]);
+    if (JSON.stringify([rumor.content, rumor.tags]).length > MAX_CHARS) throw new TypeError('the message is too long');
+    if (this.waiting('draft').length >= MAX_HELD || this.open() >= MAX_OPEN) throw new PrivateValueRefused([]);
     const kinds = this.privateKinds(rumor);
     if (kinds.length) { this.hold(rumor, list, summary, kinds, 'draft'); throw new PrivateValueRefused(kinds); }
     return this.add(rumor, list, summary, { state: 'open' });
   }
 
   /**
-   * Keep a message with a private value for the owner. Null when the same message already waits, or a rule's answer
-   * with the same text to the same person, or when too many do.
+   * Keep a message with a private value for the owner. Null when the same text to the same people already waits,
+   * whenever it was written, or when too many do.
    */
   hold(rumor: Rumor, to: string | readonly string[], summary: string, kinds: FoundKind[], from: 'draft' | 'rule'): string | null {
-    const list = recipientList(to), fp = sendFingerprint(rumor, list), waiting = this.waiting(from);
-    if (waiting.length >= MAX_HELD || waiting.some(a => a.fp === fp || (from === 'rule' && a.rumor.content === rumor.content && a.to.join() === list.join()))) return null;
+    const list = recipientList(to), waiting = this.waiting(from), text = undated(rumor, from);
+    if (waiting.some(a => a.to.join() === list.join() && undated(a.rumor, from) === text)) return null;
+    if (from === 'draft' ? waiting.length >= MAX_HELD : waiting.length >= MAX_HELD_RULE.all || waiting.filter(a => a.to.join() === list.join()).length >= MAX_HELD_RULE.each) return null;
     return this.add(rumor, list, summary, { state: 'held', kinds: [...kinds], from });
   }
 
@@ -155,15 +172,17 @@ export class Approvals {
     return [...this.items.keys()].map(k => this.get(k)).filter((a): a is Approval => a?.state === 'held' && (a.from ?? 'draft') === from);
   }
 
+  private open(): number { return [...this.items.keys()].filter(k => this.get(k)?.state === 'open').length; }
+
   /** For the owner's screen only: the messages held because of a private value. */
   held(): HeldCard[] {
     return [...this.waiting('draft'), ...this.waiting('rule')].map(a => ({ token: a.token, fp: a.fp, to: [...a.to], summary: a.summary, kinds: [...(a.kinds ?? [])],
-      content: a.rumor.content, tags: a.rumor.tags.map(t => [...t]), expires: a.expires }));
+      content: a.rumor.content, tags: a.rumor.tags.map(t => [...t]), expires: a.expires, matched: this.check.matched?.(a.rumor) ?? [] }));
   }
 
   /**
    * For the owner's screen only: the owner allows, or not, the private values in this exact message. This is also the
-   * yes to sending it. If the owner's list changed and another kind is found now, the card changes and is asked again.
+   * yes to sending it. If the owner's list changed and another kind is found now, a new card with a new token takes its place.
    */
   allowPrivate(token: unknown, yes: unknown): ApprovalState | 'unknown' | 'refused' {
     if (typeof token !== 'string' || !TOKEN.test(token)) return 'unknown';
@@ -175,7 +194,7 @@ export class Approvals {
       const shown = a.kinds ?? [];
       let now: FoundKind[];
       try { now = this.privateKinds(a.rumor); } catch { return 'held'; }
-      if (now.some(k => !shown.includes(k))) { a.kinds = now; return 'held'; }
+      if (now.some(k => !shown.includes(k))) { this.holdAgain(a, now); return 'held'; }
       a.allowed = [...shown];
     }
     a.state = yes ? 'yes' : 'no';
@@ -187,8 +206,15 @@ export class Approvals {
     let now: FoundKind[];
     try { now = this.privateKinds(a.rumor); } catch { return false; }
     if (now.every(k => a.allowed?.includes(k))) return true;
-    a.state = 'held'; a.kinds = now; delete a.allowed;
+    this.holdAgain(a, now);
     return false;
+  }
+
+  /** Back to the owner under a new token, so that an answer to the earlier question can't count for this one. */
+  private holdAgain(a: Approval, kinds: FoundKind[]): void {
+    this.items.delete(a.token);
+    a.token = randomHex(8); a.state = 'held'; a.kinds = kinds; delete a.allowed;
+    this.items.set(a.token, a);
   }
 
   /** What the owner's screen may show for a token: summary, recipient and fingerprint. */
@@ -236,7 +262,7 @@ export class Approvals {
   take(rumor: Rumor, to: string): FoundKind[] | null {
     if (!isBareRumor(rumor)) return null;
     const id = rumor.id;
-    for (const a of this.items.values()) {
+    for (const a of [...this.items.values()]) {
       if (a.rumor.id !== id || !a.left.includes(to)) continue;
       if (this.get(a.token)?.state !== 'yes' || !this.intact(a) || !this.cleared(a)) continue;
       a.left = a.left.filter(x => x !== to);

@@ -37,3 +37,8 @@ the message and asks the owner with a token and a summary it wrote itself; the a
 token, once, before the deadline (no answer = no). Sending takes the home's stored copy, each approved recipient
 once; a message that differs in any field, or one more recipient, is a different fingerprint and is refused.
 
+**No rule covers a value the owner marked private.** The gate compares the whole message (content, JSON fields, tags)
+with the owner's list of private values (`src/private_values.ts`). A match holds the message: the agent that wrote it
+learns only the kinds found, and the owner's screen shows the exact message, which the owner can allow once. Nothing
+about this travels on the network.
+

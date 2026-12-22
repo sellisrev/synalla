@@ -75,7 +75,9 @@ export interface Hooks {
 export interface DraftRefused { refused: true; kinds: FoundKind[]; message: string }
 export interface DraftReady { refused?: undefined; token: string; id: string; to: string[]; summary: string }
 
-interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; relays: string[]; first: number; last: number; attempts: number; until: number }
+interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; relays: string[]; first: number; last: number; attempts: number; until: number;
+  /** The message itself, until it has left for the first time: it is checked for private values again before that. */
+  unsent?: { rumor: Rumor; allowed: FoundKind[] } }
 interface State {
   version: 1;
   sk: string;
@@ -136,7 +138,7 @@ export class Member {
     this.pool = new RelayPool({ log: l => this.log({ ...l }) });
     this.gate = new Gate({ owner: this.pubkey, contacts: this.st.contacts, graph: this.graph });
     this.approvals = new Approvals({ ttl: this.cfg.windowSeconds, saved: this.st.approvals ?? [],
-      check: privateCheck({ values: () => this.hooks.privateValues?.() ?? [], shapes }) });
+      check: privateCheck({ values: () => this.hooks.privateValues ? this.hooks.privateValues() : [], shapes }) });
     if (!hooks.privateValues) this.log({ ev: 'private_values', connected: false });
     this.rules = [
       // An ack: empty, naming exactly one message this sender sent us and we accepted.
@@ -278,7 +280,7 @@ export class Member {
    * otherwise refuse and log. It stays pending until acked (acks themselves are not tracked).
    */
   async send(to: string, rumor: Rumor, { track = true }: { track?: boolean } = {}): Promise<boolean> {
-    const p = permitSend(rumor, to, this.rules, this.approvals);
+    const p = this.withCards(() => permitSend(rumor, to, this.rules, this.approvals));
     if (!p.ok) {
       this.log({ ev: 'send_refused', to, kind: rumor.kind, why: p.by, ...(p.kinds ? { kinds: p.kinds } : { id: rumor.id }) });
       if (p.kinds) this.showHeld(this.approvals.hold(rumor, to, 'An answer from your shareable list', p.kinds, 'rule'));
@@ -291,26 +293,43 @@ export class Member {
   /** Give the owner's screen the card of a message just held. */
   private showHeld(token: string | null) {
     const card = token === null ? undefined : this.held().find(c => c.token === token);
-    if (card) this.hooks.onHeld?.(card);
+    if (!card) return;
+    try { this.hooks.onHeld?.(card); } catch { this.log({ ev: 'on_held_error' }); } // its text may quote the card
+  }
+
+  /** Run `f`; the owner's screen gets every card that is new after it. */
+  private withCards<T>(f: () => T): T {
+    const before = new Set(this.held().map(c => c.token));
+    try { return f(); } finally { for (const c of this.held()) if (!before.has(c.token)) this.showHeld(c.token); }
+  }
+
+  /** The last check before the network. True: stop. A private value found here puts the message back to the owner. */
+  private stopped(to: string, rumor: Rumor, allowed: readonly FoundKind[]): boolean {
+    let kinds: FoundKind[];
+    try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return true; }
+    if (kinds.every(k => allowed.includes(k))) return false;
+    this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds });
+    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'rule'));
+    this.save();
+    return true;
   }
 
   /** `allowed`: the kinds of private value the owner allowed in this exact message. Anything else found here stops it. */
   private async deliver(to: string, given: Rumor, track: boolean, allowed: readonly FoundKind[] = []): Promise<boolean> {
     // Only the six fields the fingerprint covers are sealed, whatever else the object carries.
     const rumor: Rumor = { id: given.id, pubkey: given.pubkey, created_at: given.created_at, kind: given.kind, tags: given.tags, content: given.content };
-    let kinds: FoundKind[];
-    try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return false; }
-    if (kinds.some(k => !allowed.includes(k))) { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds }); return false; }
+    if (this.stopped(to, rumor, allowed)) return false;
     const now = nowSeconds();
     const inbox = await this.inboxOf(to);
+    if (this.stopped(to, rumor, allowed)) return false; // the owner may have marked a value during the lookup
     const relays = deliveryPlan({ relays: inbox }, { copies: 3, failing: [...this.failing] });
     // The outgoing log can be read by an agent on this computer, so a value the owner allowed in one message is not copied there.
-    this.sent(kinds.length ? { to, kind: rumor.kind, id: rumor.id, private: kinds, content: '(not logged: private values the owner allowed)' }
+    this.sent(allowed.length ? { to, kind: rumor.kind, id: rumor.id, private: allowed, content: '(not logged: private values the owner allowed)' }
       : { to, kind: rumor.kind, id: rumor.id, tags: rumor.tags, content: rumor.content });
     const wrap = giftWrap(rumor, this.st.sk, to, { now, expiration: this.cfg.wrapExpirySeconds ? now + this.cfg.wrapExpirySeconds : undefined });
     const key = `${rumor.id}:${to}`;
     // A tracked message with no inbox list yet stays pending: the lookup is retried with every resend (E).
-    if (track) this.st.pending[key] = { id: rumor.id, to, kind: rumor.kind, wrap, relays, first: now, last: now, attempts: 1, until: now + this.cfg.windowSeconds };
+    if (track) this.st.pending[key] = { id: rumor.id, to, kind: rumor.kind, wrap, relays, first: now, last: now, attempts: 1, until: now + this.cfg.windowSeconds, ...(relays.length ? {} : { unsent: { rumor, allowed: [...allowed] } }) };
     this.save();
     if (!relays.length) {
       this.log({ ev: track ? 'no_inbox_yet' : 'ack_not_sent', to, kind: rumor.kind, id: rumor.id, why: 'no inbox list found' });
@@ -346,6 +365,8 @@ export class Member {
       const fresh = await this.inboxOf(p.to);
       const relays = deliveryPlan({ relays: fresh.length ? fresh : p.relays }, { copies: 3, failing: [...this.failing] });
       if (!relays.length) { this.log({ ev: 'no_inbox_yet', to: p.to, id: p.id, attempt: p.attempts }); continue; }
+      if (p.unsent && this.stopped(p.to, p.unsent.rumor, p.unsent.allowed)) { delete this.st.pending[key]; continue; }
+      delete p.unsent;
       p.relays = relays;
       const res = await this.pool.publish(p.wrap, relays);
       this.log({ ev: 'resent', to: p.to, id: p.id, attempt: p.attempts, ok: res.filter(r => r.ok).length });
@@ -458,17 +479,12 @@ export class Member {
     this.answerable.set(inner.id, { from: sender, at: now, matching: new Set(cands.map(entryText)), sent: new Set() });
     const picked = cands.length ? await (this.hooks.onAsk?.(ask, sender, cands) ?? []) : [];
     const chosen = picked.filter(e => cands.includes(e));
-    this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.map(e => this.loggable(e.id)) });
+    this.log({ ev: 'ask_handled', from: sender, id: inner.id, topic: ask.topic, candidates: cands.length, chosen: chosen.length });
     for (const e of chosen) {
       const r = answerRumor(inner.id, e, this.pubkey, now);
-      if (!answerAllowed(r, inner.id, this.st.entries)) { this.log({ ev: 'outgoing_check_blocked', to: sender, entry: this.loggable(e.id) }); continue; }
+      if (!answerAllowed(r, inner.id, this.st.entries)) { this.log({ ev: 'outgoing_check_blocked', to: sender, ask: inner.id }); continue; }
       await this.send(sender, r);
     }
-  }
-
-  /** A string for the log, unless it holds a private value itself. */
-  private loggable(s: string): string {
-    try { return this.approvals.privateKinds(makeRumor({ kind: 0, created_at: 0, tags: [], content: s }, this.pubkey)).length ? '(private)' : s; } catch { return '(not checked)'; }
   }
 
   private async onAnswerRumor(inner: Rumor, sender: string) {
@@ -501,16 +517,15 @@ export class Member {
     const known = new Set<string>(this.st.contacts);
     for (const e of this.vouchEvents.values()) { known.add(e.pubkey); for (const t of e.tags) if (t[0] === 'p' && t[1]) known.add(t[1]); }
     const recipients = [...new Set(to ?? known)].filter(p => p !== this.pubkey && this.tierOf(p).tier === 'A');
-    if (!recipients.length) { this.log({ ev: 'ask_not_prepared', topic: this.loggable(ask.topic), why: 'no tier-A recipient' }); return null; }
+    if (!recipients.length) { // Without the topic: a log that shows some drafts and hides others would tell an agent which words are private.
+      this.log({ ev: 'ask_not_prepared', why: 'no tier-A recipient' }); return null; }
     const summary = `Ask ${recipients.length} trusted member(s) (${recipients.filter(p => this.st.contacts.includes(p)).length} of them your contacts) for "${ask.type}" on "${ask.topic}"${ask.tags.length ? ` (${ask.tags.join(', ')})` : ''}`;
-    const before = new Set(this.held().map(c => c.token));
     let token: string;
-    try { token = this.approvals.ask(r, recipients, summary); } catch (e) {
+    try { token = this.withCards(() => this.approvals.ask(r, recipients, summary)); } catch (e) {
       if (!(e instanceof PrivateValueRefused || e instanceof PrivateCheckUnavailable)) throw e;
       const kinds = e instanceof PrivateValueRefused ? e.kinds : [];
       this.save();
       this.log({ ev: 'draft_refused', kind: r.kind, kinds, why: e.name });
-      this.showHeld(this.held().find(c => !before.has(c.token))?.token ?? null);
       return { refused: true, kinds, message: e.message };
     }
     this.save();
@@ -534,7 +549,7 @@ export class Member {
    * sends it, once. Never offer this to a model as a tool.
    */
   allowPrivate(token: unknown, yes: unknown): string {
-    const s = this.approvals.allowPrivate(token, yes);
+    const s = this.withCards(() => this.approvals.allowPrivate(token, yes));
     this.save();
     this.log({ ev: 'private_answer', state: s });
     return s;
@@ -542,13 +557,13 @@ export class Member {
 
   /** Send what the owner approved: the home's stored copy, to the approved recipients, once. */
   async sendApproved(token: string): Promise<string | null> {
-    const out = this.approvals.release(token);
+    const out = this.withCards(() => this.approvals.release(token));
     if (!out) { this.log({ ev: 'send_refused', token, why: 'not approved, used, expired, changed, or holds a private value' }); this.save(); return null; }
     const { rumor, to, allowed } = out;
     if (rumor.kind === KIND.REQUEST) {
       const ask = readAsk(rumor.content);
-      if (ask) this.st.myAsks[rumor.id] = { ...ask, to };
-      this.log({ ev: 'ask_sent', id: rumor.id, ...(allowed ? { private: allowed } : { topic: ask?.topic }), type: ask?.type, to: to.length });
+      if (ask) this.st.myAsks[rumor.id] = { ...ask, to: [...new Set([...this.st.myAsks[rumor.id]?.to ?? [], ...to])] };
+      this.log({ ev: 'ask_sent', id: rumor.id, to: to.length });
     }
     this.save();
     for (const p of to) await this.deliver(p, rumor, true, allowed);

@@ -73,9 +73,74 @@ test('address: a street name found in many towns needs its number or words about
 
 test('school: the full name, or its distinctive word', () => {
   has('school', ['Volksschule Kenyongasse', 'VS Kenyongasse', 'She starts at Kenyongasse in September', 'volksschule-kenyongasse', 'kenyongasse school']);
-  none(['She starts at Volksschule in September', 'a primary school nearby', 'The bakery at Kenyongasse 12'], only('school'));
+  none(['She starts at Volksschule in September', 'a primary school nearby', 'The bakery at Kenyongasse 12', 'parking in Kenyongasse is hard'], only('school'));
   has('school', ["St. Mary's Primary School", "she goes to St Mary's", 'Saint Marys school'], [{ kind: 'school', value: "St Mary's Primary School" }]);
   none(['Mary will call you', 'Montessori toys'], [{ kind: 'school', value: "St Mary's Primary School" }, { kind: 'school', value: 'Montessori School Vienna' }]);
+});
+
+// ---- found by the adversarial reviews of 22 Dec 2026 ----
+const one = (kind, value) => [{ kind, value }];
+
+test('address: a flat number is not the house number, wherever it is typed', () => {
+  for (const [v, ts] of [
+    ['123 Main St Apt 4, Springfield, IL 62704', ['123 Main Street', 'Please ship to 123 Main Street, Springfield']], ['123 Main St #4, Springfield', ['123 Main Street']],
+    ['12 High Street Flat 3, Leeds', ['12 High Street']], ['Unit 5 12 Station Road, Leeds', ['12 Station Road']], ['2/1 12 High Street, Glasgow', ['12 High Street']],
+    ['12 rue Pasteur Bât 3, 69007 Lyon', ['12 rue Pasteur']], ['Avenue des Cerisiers 64 bte 3, 5000 Namur', ['64, av. des Cerisiers']], ['23, rue des Genêts, 2e étage, L-1621 Luxembourg', ['23 rue des Genets']],
+  ]) has('address', ts, one('address', v));
+});
+
+test('address: a floor, a time or a distance after the street is not another house', () => {
+  has('address', ['We live in Zieglergasse, 3rd floor', 'Zieglergasse 2 minutes from the U3', 'wir wohnen Zieglergasse, 3. Stock', 'Ziegler 41', 'at <b>Ziegler</b>gasse'], only('address'));
+  const m = one('address', '5 Main Street, Springfield');
+  none(['Main Street fair, May 5', 'I live near the Main Street library', 'The parade on Main Street starts at 5 pm'], m);
+  none(['rue Victor Hugo le 3 mai'], one('address', '3 rue Victor Hugo, 75116 Paris')); none(['Hauptstr. gesperrt bis 8. Mai'], one('address', 'Hauptstraße 8, 4020 Linz'));
+  has('address', ['house 18 on Main Street', 'No. 18 in Main Street', '18 Main&nbsp;Street'], one('address', '18 Main Street, Springfield'));
+});
+
+test('address: short forms inside the name, house names, precise postcodes; everyday phrases are left alone', () => {
+  has('address', ['27 bd St-Germain'], one('address', '27 boulevard Saint-Germain, 75005 Paris')); has('address', ['14 av. du Gal de Gaulle', '14 av. Général-de-Gaulle', '14 avenue de Gaulle'], one('address', '14 avenue du Général de Gaulle, Nantes'));
+  has('address', ["14 Saint Mary's Road"], one('address', "14 St Mary's Road, Leeds")); has('address', ['123 N Main St', '123 Main St'], one('address', '123 North Main Street, Springfield'));
+  has('address', ['Karl-Renner-Ring 5'], one('address', 'Dr.-Karl-Renner-Ring 5, 1010 Wien')); has('address', ['4 Maltings'], one('address', '4 The Maltings, Dublin 8')); has('address', ['我住在建国路88号'], one('address', '北京市朝阳区建国路88号'));
+  has('address', ['Rose Cottage, Mill Ln'], one('address', 'Rose Cottage, Mill Lane, Little Wenham'));
+  has('address', ['our Eircode is D08 X2A5'], one('address', '4 Harbour Row, Dublin, D08 X2A5'));
+  none(['spazieren am Bach', 'ein Haus am Bach'], one('address', 'Am Bach 4, 4040 Linz')); none(['a room with a park view'], one('address', '9 Park View, Leeds'));
+});
+
+test('phone: typed with an extension, with two numbers, without a plus; as a link', () => {
+  has('phone', ['wa.me/436604182297', '436604182297'], one('phone', '0660 4182297')); has('phone', ['33612345678'], one('phone', '06 12 34 56 78')); has('phone', ['0660 4182297'], one('phone', '43 660 4182297'));
+  has('phone', ['0660 4182297'], one('phone', '0660 4182297 ext 12')); has('phone', ['0660 4182297', '01 5234567'], one('phone', '0660 4182297 / 01 5234567'));
+});
+
+test('names: full names of everyday words in any case, topics included; particles; names written apart', () => {
+  const m = [{ kind: 'name', value: 'Max Berger' }, { kind: 'name', value: 'Rose Taylor' }];
+  has('name', ['help-for-max-berger', 'rose-taylor', 'max berger needs a tutor', 'MAX.BERGER'], m); none(['a rose for the tailor', 'rose bushes', 'max. 30 euros'], m);
+  has('name', ['Can Tom come over?', 'with Tom'], one('name', 'Tom')); has('name', ['Luna is coming', 'with Luna tomorrow'], one('name', 'Luna')); has('name', ['avec Rose'], one('name', 'Rose'));
+  has('name', ['Wir suchen einen Lehrer für Max.', 'Max und Lena kommen', 'Viele Grüße Max'], one('name', 'Max'));
+  has('name', ['die Müllers'], one('name', 'Müller')); has('name', ['Herr von Berg', 'Familie von Berg'], one('name', 'Anna von Berg')); has('name', ['O Brien', "O'Brien", 'OBrien'], one('name', "O'Brien")); has('name', ['Ana Li', 'Ana-Li'], one('name', 'Ana-Li'));
+  has('name', ['王芳', '我是王芳的妈妈'], one('name', '王芳'));
+});
+
+test('names that are ordinary words do not stop ordinary sentences', () => {
+  for (const [v, ts] of [
+    ['Little', ['a little late', 'Little did we know']], ['Case', ['Just in case']], ['Close', ['please close the door', 'Close the door']], ['Park', ['Can we park there?']], ['Read', ['I have read your book twice']],
+    ['Buch', ['Ihr Buch gefällt uns']], ['Weg', ['ich bin weg']], ['Zeit', ['keine Zeit, ich melde mich', 'Wir haben Zeit']], ['Côté', ['à côté de la mairie']], ['Voisin', ['mon voisin arrive']], ['Pages', ['12 pages']],
+    ['Koch', ['Der Koch kommt um 8']], ['Garten', ['Der Garten hat Sonne']], ['Morgen', ['Morgen kommt der Elektriker']], ['May', ['May has 31 days', 'in May', 'May I come?']], ['June', ['June starts tomorrow']],
+    ['Berlin', ['Berlin hat viele Parks']], ['Jean', ['a pair of jeans']], ['Thi', ['this is fine']], ['Luca', ['Lucas kommt morgen']], ['Florian', ['das Stift St. Florian']], ['Olivier', ["un olivier en pot", 'des oliviers']],
+    ['Lejeune', ["C'est le jeune homme du guichet"]], ['Home', ['The ladder is at home']], ['Pfau', ['ein Pfau im Zoo']], ['Mia', ['missing in action (MIA)']], ['Rabe', ['Der kleine Rabe ist ein schönes Buch']], ['Prince', ['Le petit Prince']], ['Samstag', ['Lieber Samstag um 10']], ['Art', ['Art is my hobby']], ['Rose', ['Rose needs pruning']], ['Wiener', ['Wiener Linien']], ['Not', ['not today but soon']],
+  ]) none(ts, one('name', v));
+});
+
+test('school: everyday words in its name need the school beside them; a class or an hour is not a house number', () => {
+  has('school', ['drop her at Kenyongasse, 8 am', 'pick-up from Kenyongasse 8:15', 'Kenyongasse 3b'], only('school')); has('school', ['kenyongasse', 'Kenyongasse 13:30 pickup'], only('school')); has('school', ['au lycée Hugo'], one('school', 'Lycée Victor Hugo')); has('school', ['她在北京第一小学上学'], one('school', '北京第一小学')); has('school', ['école Jaurès'], one('school', 'École Jean Jaurès'));
+  has('school', ['she starts at Sonnenblume'], one('school', 'Kita Sonnenblume'));
+  none(['un livre français'], one('school', 'Lycée Français')); none(['a walk in the village'], one('school', 'The Village School')); none(['tailler les glycines'], one('school', 'École des Glycines'));
+  none(['centre ville'], one('school', 'École du Centre')); none(['Vienna is lovely', 'the university'], one('school', 'University of Vienna'));
+});
+
+test('e-mail: typed with a display name; "underscore" and "à"; without its ending; googlemail', () => {
+  has('email', ['lea.morvanec@googlemail.com', 'lea.morvanec at gmail', 'lea dot morvanec at gmail'], one('email', 'lea.morvanec@gmail.com')); has('email', ['lea@x.example', 'lea+shop@x.example'], one('email', 'lea+kids@x.example'));
+  none(['we met at home'], one('email', 'met@home.example'));
+  has('email', ['lea@x.example'], one('email', 'Lea M <lea@x.example>')); has('email', ['lea underscore morvanec at gmx dot example'], one('email', 'lea_morvanec@gmx.example')); has('email', ['famille point sizerins à example point org'], one('email', 'famille.sizerins@example.org'));
 });
 
 const pk = getPublicKey(generateSecretKey());
@@ -84,11 +149,11 @@ const check = privateCheck({ values: () => V });
 
 test('the whole message is checked: content, JSON fields and their escapes, tags, and values split over fields', () => {
   assert.deepEqual(check(rumor({ content: 'See you at Zieglergasse 41' })), ['address']);
-  assert.deepEqual(check(rumor({ content: JSON.stringify({ text: 'hi', nested: { deep: ['Kenyongasse'] } }) })), ['school']);
+  assert.deepEqual(check(rumor({ content: JSON.stringify({ text: 'hi', nested: { deep: ['VS Kenyongasse'] } }) })), ['school']);
   assert.deepEqual(check(rumor({ content: '{"text":"Zieglerg\\u0061sse\\n41"}' })), ['address']);
   assert.deepEqual(check(rumor({ content: '{"text":"Morvanec","text":"fine"}' })), ['name'], 'a repeated key hides nothing');
   assert.deepEqual(check(rumor({ content: JSON.stringify({ a: '0660', b: '4182297' }) })), ['phone']);
-  assert.deepEqual(check(rumor({ tags: [['t', 'kenyongasse']] })), ['school']);
+  assert.deepEqual(check(rumor({ tags: [['t', 'volksschule-kenyongasse']] })), ['school']);
   assert.deepEqual(check(rumor({ tags: [['t', '0660'], ['x', '418 2297']] })), ['phone']);
   assert.deepEqual(check(rumor({ tags: [['morvanec', 'x']] })), ['name']);
   assert.deepEqual(check(rumor({ tags: [['e', '3ada4ea'.padEnd(64, 'a')]], content: 'Hello' })), [], 'ids are not text');
@@ -111,7 +176,9 @@ test('if the list of private values can\'t be read, or is malformed, the check r
 test('a long message full of near misses is checked quickly', () => {
   const t0 = Date.now();
   check(rumor({ content: 'Zieglergass '.repeat(1500) + 'm o r v a n e '.repeat(1500) + '6604 1822 9 '.repeat(1500) }));
-  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+  privateCheck({ values: () => one('address', 'at. 5') })(rumor({ content: 'at '.repeat(20000) }));
+  privateCheck({ values: () => one('email', 'at.at@at.example') })(rumor({ content: 'at '.repeat(20000) }));
+  assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
 });
 
 test('the kinds are the five the owner can mark', () => { assert.deepEqual([...PRIVATE_KINDS], ['address', 'phone', 'email', 'name', 'school']); });

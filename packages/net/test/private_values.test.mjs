@@ -29,7 +29,7 @@ const askFrom = async (m, c, o = {}) => { const r = askRumor({ v: 'circle/1', ty
 
 test('an ask with a private value never reaches the ordinary approval: the caller gets the kinds, the owner\'s screen the card', async () => {
   const { m, sent, cards, events } = mk(); const c = contact(m);
-  const p = m.prepareAsk({ type: 'help', topic: 'school-run', tags: ['kenyongasse'] });
+  const p = m.prepareAsk({ type: 'help', topic: 'school-run', tags: ['volksschule-kenyongasse'] });
   assert.equal(p.refused, true); assert.deepEqual(p.kinds, ['school']);
   assert.equal(cards.length, 1); assert.equal(m.held().length, 1);
   const seen = JSON.stringify(p) + JSON.stringify(events());
@@ -47,7 +47,7 @@ test('an ask with a private value never reaches the ordinary approval: the calle
 
 test('the scripted ask() never allows a private value by itself', async () => {
   const { m, sent } = mk(); contact(m);
-  assert.equal(await m.ask({ type: 'help', topic: 'kenyongasse', tags: [] }), null);
+  assert.equal(await m.ask({ type: 'help', topic: 'volksschule-kenyongasse', tags: [] }), null);
   assert.equal(sent().length, 0); m.pool.close();
 });
 
@@ -95,7 +95,7 @@ test('if the list of private values can\'t be read, nothing with text leaves; ac
 
 test('held messages survive a restart, and the list of values is never written to the member\'s folder', () => {
   const a = mk(); contact(a.m);
-  a.m.prepareAsk({ type: 'help', topic: 'kenyongasse', tags: [] }); a.m.save(); a.m.pool.close();
+  a.m.prepareAsk({ type: 'help', topic: 'volksschule-kenyongasse', tags: [] }); a.m.save(); a.m.pool.close();
   const b = mk({}, a.dir);
   assert.equal(b.m.held().length, 1);
   for (const f of readdirSync(a.dir)) assert.doesNotMatch(readFileSync(join(a.dir, f), 'utf8'), /Zieglergasse|Morvanec/);
@@ -113,6 +113,49 @@ test('shapes: secrets and ID numbers by the memory\'s own detectors; ids and ref
   assert.deepEqual(shapes('The Wi-Fi password is Kx7!mmw2Qp'), ['secret']);
   assert.deepEqual(shapes('IBAN AT61 1904 3002 3457 3201'), ['id-number']);
   assert.deepEqual(shapes('Order 4711-2026-0098, tracking 00340434161094015902, see https://example.net/a/Zx81kQp0aa7TtR5mN2bV9cL4sD6fG8hJ'), []);
+});
+
+test('shapes: everyday sentences about keys, pins and references are not secrets; a password given as one is', () => {
+  for (const t of ['The key is under pot 3b', 'La clé est sous le pot n°3b', 'une clé de 13mm', 'The pin from 1985', 'pin: 1070 Wien', 'Mein Passwort muss 12-stellig sein', 'Zoom https://zoom.example/j/84123?pwd=Qk1xZz09abcd',
+    'Rechnung 123/4567/8901', 'Tracking 4532 0151 1283 0366', 'Communication : +++064/0005/00031+++', 'cookie: choc-chip2']) assert.deepEqual(shapes(t), [], t);
+  for (const t of ['PIN is 4711', 'Kennwort: Sommer27', 'Passwort lautet Sommer-27', 'sk-ant-api03-abcdefghijklmnopqrstuv12', 'mot de passe : Lilas2027!']) assert.deepEqual(shapes(t), ['secret'], t);
+  for (const t of ['Steuernummer 123/456/78901', 'My card 4532 0151 1283 0366']) assert.deepEqual(shapes(t), ['id-number'], t);
+});
+
+test('the log says the same whatever the draft holds, so reading it teaches an agent nothing about a guess', () => {
+  const logs = topic => { const { m, events } = mk(); m.prepareAsk({ type: 'help', topic, tags: [] }); m.pool.close(); return JSON.stringify(events().map(({ t, ...e }) => e)); };
+  assert.equal(logs('volksschule-kenyongasse'), logs('bike-repair'));
+});
+
+test('a value marked while the recipient\'s inbox is looked up, or while the message waits for one, still stops it', async () => {
+  let list = []; const { m, sent, cards } = mk({ privateValues: () => list }); const c = contact(m);
+  const say = content => makeRumor({ kind: 14, created_at: nowSeconds(), tags: [], content }, m.pubkey);
+  m.inboxOf = async () => { list = PRIVATE; return ['wss://127.0.0.1:1']; };
+  assert.equal(await m.deliver(c.pk, say('Zieglergasse 41'), true), false);
+  assert.equal(sent().length, 0); assert.equal(cards.length, 1);
+  list = []; m.inboxOf = async () => [];
+  await m.deliver(c.pk, say('Léa Morvanec'), true);
+  assert.equal(Object.keys(m.st.pending).length, 1);
+  let published = 0; m.pool.publish = async () => { published++; return []; };
+  list = PRIVATE; m.inboxOf = async () => ['wss://127.0.0.1:1']; for (const p of Object.values(m.st.pending)) p.last = 0;
+  await m.retryPending();
+  assert.equal(published, 0); assert.equal(Object.keys(m.st.pending).length, 0); assert.equal(cards.length, 2);
+  m.pool.close();
+});
+
+test('a value marked after the owner\'s yes: the message comes back as a new card, and an owner\'s screen that fails stops nothing', async () => {
+  let list = []; const { m, cards, sent, events } = mk({ privateValues: () => list }); contact(m);
+  const { token } = m.prepareAsk({ type: 'help', topic: 'volksschule-kenyongasse', tags: [] });
+  m.approve(token, true); list = PRIVATE;
+  assert.equal(await m.sendApproved(token), null); assert.equal(cards.length, 1); assert.notEqual(cards[0].token, token);
+  m.hooks.onHeld = () => { throw new Error('Kenyongasse'); };
+  assert.equal(m.prepareAsk({ type: 'lend', topic: 'volksschule-kenyongasse', tags: [] }).refused, true);
+  assert.equal(sent().length, 0); assert.doesNotMatch(JSON.stringify(events()), LEAK); m.pool.close();
+});
+
+test('a list that comes back empty-handed (no array) stops messages instead of letting them through', () => {
+  const { m } = mk({ privateValues: () => undefined }); contact(m);
+  assert.equal(m.prepareAsk({ type: 'help', topic: 'bike-repair', tags: [] }).refused, true); m.pool.close();
 });
 
 test('the member sends to the network in the places listed here only: a new one must go through deliver()', () => {

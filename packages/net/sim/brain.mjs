@@ -145,7 +145,7 @@ ${memory().slice(-12000)}`;
       note({ ev: 'need_found', session: f, ...n });
       if (n.confidence < 0.9 || progress.asked.some(a => a.topic === n.topic)) continue;
       const p = m.prepareAsk({ type: n.type, topic: n.topic, tags: b.placeTag ? [b.placeTag] : [] });
-      if (!p) { note({ ev: 'ask_not_prepared', topic: n.topic }); continue; }
+      if (!p || p.refused) { note({ ev: 'ask_not_prepared', topic: n.topic }); continue; }
       let ok;
       try { ok = await ownerApprovesAsk(n, p.summary); } catch (err) { note({ ev: 'owner_failed', err: String(err) }); m.approve(p.token, false); continue; }
       note({ ev: 'owner_on_ask', topic: n.topic, send: ok.send, why: ok.why, token: p.token });
