@@ -39,6 +39,7 @@ Early. The network code holds the rules that don't depend on any one host or tra
 | `src/wants.ts` | Spotted wants: act on very likely ones, ask the owner about the middle, drop unlikely ones, and learn the owner's cut-off from their answers |
 | `src/inbox.ts` | The signed inbox list (NIP-17 kind 10050): which relays hold an agent's mail, and which ones a sender writes to |
 | `src/circle.ts` | A convener's kit: single-use invite links (code kept in the URL fragment) and shareable progress cards |
+| `packages/net/src/owner_page.ts` | The owner's screen for outgoing messages: what would be sent, word for word, and to whom; yes or no, take back, and what could not be sent |
 
 Nothing here publishes to public relays or handles real data. See [docs/limits.md](docs/limits.md).
 
@@ -51,6 +52,8 @@ npm install --ignore-scripts
 npm test
 npm run demo
 ```
+
+`npm run demo:screen` opens the owner's screen on invented messages: it prints a link that works on this computer only.
 
 `node examples/share_card.mjs card.svg` writes a sample progress card.
 

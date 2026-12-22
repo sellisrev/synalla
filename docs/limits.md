@@ -52,8 +52,17 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | Written forms, not meaning | Paraphrase, translation, digits in words, initials and encoded text pass. `docs/trust-labels.md` lists them with measured rates |
 | English, German and French | The words that show a name is meant as a person, and the street and school words, are in these languages |
 | Namesakes are refused | Another person with a private first name or surname is held for the owner's yes |
-| The owner's screen must stay the owner's | `held()` and `allowPrivate()` are ordinary functions: the program around the member must offer them on the owner's screen only |
+| The owner's screen must stay the owner's | `held()`, `outgoing()` and `allowPrivate()` are ordinary functions: the program around the member must offer them on the owner's screen only |
 | Inbox lists | The addresses of the owner's own relays are published as configured, without this check |
+
+## The owner's screen (`packages/net/src/owner_page.ts`)
+| Limit | What it means |
+|---|---|
+| The link is the key | Whoever has the page's link on this computer can answer for the owner. The program around the member must open it in the owner's browser and give it to no agent, log or chat |
+| Programs running as the owner are not kept out | An agent that can run any command as the owner can read the member's folder, the browser's history or its memory. The page stops tools, web sites and other people, not such a program |
+| Look-alike letters are not marked | A Cyrillic "а" looks like a Latin "a", in a message and in a name. The full key is always shown |
+| The page doesn't refresh by itself | It shows how things were when it was opened. An answer is always judged by how things are when it arrives |
+| Answers are remembered while the page runs | After a restart an old form still can't send anything, but the page can no longer say what the earlier answer did |
 
 ## Offers (`src/offers.ts`)
 | Limit | What it means |

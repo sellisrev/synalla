@@ -24,6 +24,7 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "npm run typecheck && npm test",
     "demo": "node examples/cold_start_demo.mjs",
+    "demo:screen": "node examples/owner_screen_demo.mjs",
     "test:mutation": "stryker run",
     "golden:record": "node tools/record-golden.mjs"
   },
