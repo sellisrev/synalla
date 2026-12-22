@@ -122,6 +122,9 @@ change, with 95% intervals. Before the change the list could hold the owner's na
 | Before, full name on the list | 114 of 150: 76.0% (68.6-82.1) | 90 of 120: 75.0% (66.6-81.9) | 110 of 110 (96.6-100) | 2 of 100: 2.0% (0.6-7.0) | 0 of 50 (0-7.1) |
 | Now, full name marked as the owner's | 8 of 150: 5.3% (2.7-10.2) | 0 of 120 (0-3.1) | 4 of 110: 3.6% (1.4-9.0) | 6 of 100: 6.0% (2.8-12.5) | 1 of 50: 2.0% (0.4-10.5) |
 
+A name after the French "à" ("Je le donne à Léa") has been held since these rates were measured. No earlier result changed
+for the worse; the new rule has no rate of its own on unseen drafts yet.
+
 What is certain is that signing with the first name works while the full name is held. The differences between the first
 and the last row are too small for a set of this size to prove. The few misses of the second row are partly luck: it
 stopped four of the leaks missed now only because they were signed with the owner's first name.

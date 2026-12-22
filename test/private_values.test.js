@@ -249,3 +249,11 @@ test('a long message full of near misses is checked quickly', () => {
 });
 
 test('the kinds are the five the owner can mark', () => { assert.deepEqual([...PRIVATE_KINDS], ['address', 'phone', 'email', 'name', 'school']); });
+
+test('a name after the French "à" counts, with or without a capital A; "à" before a place, a feast or a thing does not', () => {
+  has('name', ['Je le donne à Léa', 'Demande à Léa', 'À Léa, pour ses dix ans', "Il manque un manteau à Léa", 'je le donne à léa', 'Je le donne a\u0300 Léa'], one('name', 'Léa'));
+  has('name', ['Tu peux rendre le livre à Rose ?', 'Le vélo est à Rose'], one('name', 'Rose'));
+  none(['On se voit à Noël', 'Rendez-vous à Noël !'], one('name', 'Noël')); none(['Le train arrive à Nancy', "J'habite à Florence depuis mai"], [...one('name', 'Nancy'), ...one('name', 'Florence')]);
+  none(['un bouquet à roses', 'La machine à rose est cassée'], one('name', 'Rose')); none(['a Mark II radio', 'an Olive tree'], [...one('name', 'Mark'), ...one('name', 'Olive')]);
+  has('school', ["Elle est scolarisée à l'école Tournelune", 'Elle va à Tournelune, en CE1'], one('school', 'École Tournelune'));
+});

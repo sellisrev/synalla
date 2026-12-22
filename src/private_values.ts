@@ -49,8 +49,11 @@ const LOOK_ALIKE = new Map(pairs(`аa вb еe кk мm нh оo рp сc тt уy х
   ßss øo ØO łl ŁL đd ĐD ıi æae ÆAe œoe ŒOe þth ÞTh ðd ÐD ɡg ɑa ɩi ʟl ɴn ʀr ᴀa ʙb ᴄc ᴅd ᴇe ғf ɢg ʜh ɪi ᴊj ᴋk ᴍm ᴏo ᴘp ᴛt ᴜu ᴠv ᴡw ʏy ᴢz ɾr ʋv օo հh ոn ս`.replace(/ ս$/, ' սu') + ' ẞSs'));
 const HIDDEN = /[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
+/** Stands behind the French word "à", which folds to the same letter as the article "a". Private use: never in a word. */
+const TO = '\uE000';
+
 function plain(s: string): string {
-  const t = cleanText(s).replace(HIDDEN, m => (/\p{M}/u.test(m) ? m : '')).normalize('NFKD').replace(HIDDEN, '');
+  const t = cleanText(s).replaceAll(TO, '').replace(HIDDEN, m => (/\p{M}/u.test(m) ? m : '')).normalize('NFC').replace(/(?<![\p{L}\p{M}\d])[àÀ](?=\s)/gu, '$&' + TO).normalize('NFKD').replace(HIDDEN, '');
   let out = '';
   for (const c of t) {
     const cp = c.codePointAt(0) as number;
@@ -79,6 +82,8 @@ interface Token {
   sep: string;
   /** Some letter here was written as a digit or a look-alike of l. */
   guessed: boolean;
+  /** The word "à". */
+  to: boolean;
 }
 
 function tokens(text: string, guessed: ReadonlySet<number> = new Set()): Token[] {
@@ -88,8 +93,8 @@ function tokens(text: string, guessed: ReadonlySet<number> = new Set()): Token[]
     const raw = s.toLowerCase(), digits = /^\d/.test(s);
     let g = false;
     if (guessed.size) for (let i = start; i < start + s.length; i++) if (guessed.has(i)) { g = true; break; }
-    out.push({ raw, word: digits ? raw : collapse(raw), digits, capital: !digits && s[0] !== raw[0], shout: !digits && s !== raw && s === s.toUpperCase(), sep: text.slice(end, start), guessed: g });
-    end = start + s.length;
+    out.push({ raw, word: digits ? raw : collapse(raw), digits, capital: !digits && s[0] !== raw[0], shout: !digits && s !== raw && s === s.toUpperCase(), sep: text.slice(end, start), guessed: g, to: text[start + s.length] === TO });
+    end = start + s.length + (text[start + s.length] === TO ? 1 : 0);
   };
   for (const m of text.matchAll(/\p{L}+|\d+/gu)) {
     if (/^\d/.test(m[0])) { push(m[0], m.index); continue; }
@@ -315,7 +320,9 @@ function nameMatcher(values: readonly Pick<PrivateValue, 'value' | 'owner'>[]): 
     if (next1?.digits && ts[end + 1] && MONTHS.has((ts[end + 1] as Token).word)) return false; // "sam. 12 juin"
     const family = !!next1 && /^(?:family|familie|famille)$/.test(next1.word); // "The Taylor family"
     if (family && t.capital) return true;
-    if (beside && (t.capital ? INDEFINITE : ARTICLES).has(beside.word)) return false; // "ein Pfau", "the old mill"
+    // "à Léa", but not "à Nancy", "à Noël" or "machine à rose"
+    const to = !!beside?.to && !solid && n.p.text !== 'noel' && (t.capital || !n.common), article = to ? undefined : beside;
+    if (article && (t.capital ? INDEFINITE : ARTICLES).has(article.word)) return false; // "ein Pfau", "the old mill"
     if (!one && cased && !t.capital && ts.slice(i + 1, end).some(x => /\s/.test(x.sep)) && ts.slice(i, end).some(x => x.raw.length > 1)) return false; // "le jeune" is not Lejeune
     // short capitals in brackets or after an article are an abbreviation ("the NGO", "missing in action (MIA)")
     if (one && t.shout && n.p.text.length <= 3 && (/\($/.test(t.sep) || (beside && ARTICLES.has(beside.word)))) return false;
@@ -325,7 +332,7 @@ function nameMatcher(values: readonly Pick<PrivateValue, 'value' | 'owner'>[]): 
       return n.p.text.length >= 5 || asPerson(ts, i, end, false, false);
     }
     if (n.p.text.length <= 2 && cased && one && (!t.capital || (t.raw.length > 1 && t.shout && !ts.every(x => x.digits || x.shout)))) return false; // "AL", "LI"
-    if (t.capital && beside && ARTICLES.has(beside.word)) return false;
+    if (t.capital && article && ARTICLES.has(article.word)) return false;
     if (asPerson(ts, i, end, solid, cased)) return true;
     if (n.given && !beside && opensWithPerson(ts, i, end, n.p.text, solid || !cased)) return true;
     if (beside && ARTICLES.has(ts[i - 2]?.word ?? '') && /^(?:petite?|grande?|kleine[nrs]?|little|old|big|great)$/.test(beside.word)) return false; // "Le petit Prince"
