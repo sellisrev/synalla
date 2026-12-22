@@ -83,9 +83,10 @@ export interface DraftReady { refused?: undefined; token: string; id: string; to
 
 /**
  * Where one recipient's copy of a message is, as far as this home can know. 'waiting': not taken out yet; 'here': sealed,
- * certainly not left; 'maybe': handed to a relay that didn't confirm it; 'relay': a relay has it; 'received': acked.
+ * certainly not left; 'maybe': handed to a relay that didn't confirm it; 'relay': a relay has it; 'received': acked;
+ * 'stopped': the owner took it back before it left.
  */
-export type CopyAt = 'waiting' | 'here' | 'maybe' | 'relay' | 'received';
+export type CopyAt = 'waiting' | 'here' | 'maybe' | 'relay' | 'received' | 'stopped';
 
 /** One message for the owner's screen (Member.outgoing). */
 export interface Outgoing {
@@ -102,8 +103,10 @@ export interface Outgoing {
   created: number;
   expires: number;
   kinds: FoundKind[];
-  /** `known`: whether the recipient is a contact, trusted through contacts, or neither. `trying`: this home still tries to send it, or waits for the ack. `failed`: why it was given up on. */
-  copies: { to: string; at: CopyAt; trying: boolean; known: 'contact' | 'vouched' | 'stranger'; failed?: string }[];
+  /** The content is, word for word, an entry the owner has on their list now. */
+  listed: boolean;
+  /** `due`: a yes to this approval would (still) send it to them. `known`: whether the recipient is a contact, trusted through contacts, or neither. `trying`: this home still tries to send it, or waits for the ack. `failed`: why it was given up on. */
+  copies: { to: string; at: CopyAt; due: boolean; trying: boolean; known: 'contact' | 'vouched' | 'stranger'; failed?: string }[];
 }
 
 interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; relays: string[]; first: number; last: number; attempts: number; until: number;
@@ -129,6 +132,8 @@ interface State {
   aside?: Record<string, Pending>;
   /** `handed`: whether a relay got it. */
   failed: Record<string, { to: string; kind: number; first: number; reason: string; handed?: 'no' | 'maybe' | 'yes' }>;
+  /** Copies the owner took back. `handed` as in `failed`. */
+  takenBack?: Record<string, { first: number; handed: 'no' | 'maybe' }>;
   lastWrapAt: number;
   contacts: string[];
   entries: Entry[];
@@ -500,6 +505,7 @@ export class Member {
       let wrap: NostrEvent;
       try { wrap = this.seal(t, rumor); } catch { bad.push(t); continue; }
       this.st.pending[key] = { id: rumor.id, to: t, kind: rumor.kind, wrap, relays: [], first: now, last: 0, attempts: 0, until: now + this.cfg.windowSeconds, unsent: { rumor, allowed: [...allowed], logged: false, tried: false } };
+      if (this.st.takenBack?.[key]?.handed === 'no') delete this.st.takenBack[key]; // it is on its way again
       keys.push(key); added.push(key);
     }
     giveBack(bad);
@@ -769,7 +775,10 @@ export class Member {
     for (const tell of this.untold.splice(0)) tell();
   }
 
-  /** The no after a yes: judge every recipient by where the message is now, and stop each copy that can be stopped. */
+  /**
+   * The no to a message that may already be on its way, by this approval or by another one of the same message: judge
+   * every recipient by where the message is now, and stop each copy that can be stopped. A plain no needs none of this.
+   */
   private takeBack(token: unknown, card = false) {
     const a = this.approvals.approved(token);
     if (!a || (a.state === 'held') !== card) return;
@@ -777,19 +786,21 @@ export class Member {
     for (const t of a.to) {
       const key = `${a.id}:${t}`, { at, sealed } = this.copyAt(a.id, t, a.left);
       if (sealed) copies.push(key);
-      (at === 'here' || at === 'waiting' ? stopped : at === 'maybe' ? mayHaveLeft : left).push(t);
+      (at === 'here' || at === 'waiting' || at === 'stopped' ? stopped : at === 'maybe' ? mayHaveLeft : left).push(t);
     }
-    if (card ? !mayHaveLeft.length : a.state !== 'yes' && !stopped.length && !mayHaveLeft.length) return;
+    const other = this.approvals.elsewhere(token as string);
+    if (a.state === 'open' || card ? !mayHaveLeft.length && !copies.length && !other : a.state !== 'yes' && !stopped.length && !mayHaveLeft.length) return;
     for (const k of copies) { delete this.st.pending[k]; delete this.st.aside?.[k]; }
+    for (const [list, handed] of [[stopped, 'no'], [mayHaveLeft, 'maybe']] as const) for (const t of list) (this.st.takenBack ??= {})[`${a.id}:${t}`] = { first: nowSeconds(), handed };
     this.approvals.takeBack(token as string);
     this.untold.push(() => this.tell('taken_back', { id: a.id, stopped, mayHaveLeft, left }));
   }
 
   /** Where the copy for `t` is. `sealed`: it is still kept here and can be stopped. Used by a no and by the owner's screen alike. */
   private copyAt(id: string, t: string, notTaken: readonly string[]): { at: CopyAt; sealed: boolean } {
-    const key = `${id}:${t}`, p = this.st.pending[key], copy = p?.unsent ? p : this.st.aside?.[key], f = this.st.failed[key];
+    const key = `${id}:${t}`, p = this.st.pending[key], copy = p?.unsent ? p : this.st.aside?.[key], f = this.st.failed[key], b = this.st.takenBack?.[key];
     if (copy?.unsent) return { at: copy.unsent.tried === false ? 'here' : 'maybe', sealed: true };
-    const at = this.st.delivered[key] ? 'received' : p || f?.handed === 'yes' ? 'relay' : f && f.handed !== 'no' ? 'maybe' : notTaken.includes(t) ? 'waiting' : f ? 'here' : 'maybe';
+    const at = this.st.delivered[key] ? 'received' : p || f?.handed === 'yes' ? 'relay' : (f && f.handed !== 'no') || b?.handed === 'maybe' ? 'maybe' : notTaken.includes(t) ? 'waiting' : b ? 'stopped' : f ? 'here' : 'maybe';
     return { at, sealed: false };
   }
 
@@ -802,15 +813,16 @@ export class Member {
     this.mustBeCurrent();
     const copy = (id: string, to: string, notTaken: readonly string[]): Outgoing['copies'][number] => {
       const failed = this.st.failed[`${id}:${to}`]?.reason, tier = this.tierOf(to).tier;
-      return { to, at: this.copyAt(id, to, notTaken).at, trying: this.st.pending[`${id}:${to}`] !== undefined, known: this.st.contacts.includes(to) ? 'contact' : tier === 'A' || tier === 'B' ? 'vouched' : 'stranger', ...(failed === undefined ? {} : { failed }) };
+      return { to, at: this.copyAt(id, to, notTaken).at, due: notTaken.includes(to), trying: this.st.pending[`${id}:${to}`] !== undefined, known: this.st.contacts.includes(to) ? 'contact' : tier === 'A' || tier === 'B' ? 'vouched' : 'stranger', ...(failed === undefined ? {} : { failed }) };
     };
+    const list = new Set(this.st.entries.map(entryText));
     const out: Outgoing[] = this.approvals.saved().reverse().map(a => ({ token: a.token, state: this.approvals.view(a.token)?.state ?? a.state, id: a.rumor.id, fp: a.fp, kind: a.rumor.kind, rumor: a.rumor,
-      summary: a.summary, created: a.created, expires: a.expires, kinds: [...(a.kinds ?? [])], copies: a.to.map(t => copy(a.rumor.id, t, a.left)) }));
+      summary: a.summary, created: a.created, expires: a.expires, kinds: [...(a.kinds ?? [])], listed: list.has(a.rumor.content), copies: a.to.map(t => copy(a.rumor.id, t, a.left)) }));
     const approved = new Set(out.flatMap(o => o.copies.map(c => `${o.id}:${c.to}`)));
     const byRule = Object.entries({ ...this.st.failed, ...this.st.delivered, ...this.st.pending }).filter(([key]) => !approved.has(key)).sort(([, a], [, b]) => b.first - a.first);
     for (const [key, p] of byRule) {
       const id = key.slice(0, 64), unsent = this.st.pending[key]?.unsent;
-      out.push({ token: null, state: 'rule', id, fp: '', kind: p.kind, rumor: unsent ? bare(unsent.rumor) : null, summary: 'Sent by a standing rule', created: p.first, expires: 0, kinds: [], copies: [copy(id, p.to, [])] });
+      out.push({ token: null, state: 'rule', id, fp: '', kind: p.kind, rumor: unsent ? bare(unsent.rumor) : null, summary: 'Sent by a standing rule', created: p.first, expires: 0, kinds: [], listed: true, copies: [copy(id, p.to, [])] });
     }
     return out;
   }
@@ -879,13 +891,20 @@ export class Member {
     for (const [k, a] of Object.entries(this.st.acked)) if (a.first < now - keep) delete this.st.acked[k];
     // Delivery records and our own asks: kept a week past their window (review 8 Dec #12).
     const done = now - this.cfg.windowSeconds - 7 * 86400;
-    for (const m of [this.st.delivered, this.st.failed]) for (const [k, d] of Object.entries(m)) if (d.first < done) delete m[k];
     for (const [k, p] of Object.entries(this.st.aside ?? {})) if (p.first < done - this.cfg.windowSeconds) delete this.st.aside![k]; // a card can wait one more window
     for (const [k, a] of Object.entries(this.st.myAsks)) if (a.at < done) delete this.st.myAsks[k];
     for (const [k, c] of this.inboxCache) if (c.at < now - 3600) this.inboxCache.delete(k);
     for (const [k, t] of this.askTimes) if (!t.some(x => x > now - 86400)) this.askTimes.delete(k);
     for (const [k, a] of this.answerable) if (a.at < now - 86400) this.answerable.delete(k);
+    const ids = () => new Set(this.approvals.saved().map(a => a.rumor.id)), before = ids();
     this.approvals.prune(2 * this.cfg.windowSeconds + 7 * 86400); // longer than a copy can wait, so that a no still finds it
+    // What became of a message is kept as long as its approval and no longer: without it the home could not say where the
+    // message is, and without the approval not who let it go.
+    const after = ids();
+    for (const m of [this.st.delivered, this.st.failed, this.st.takenBack ?? {}]) for (const [k, d] of Object.entries(m)) {
+      const id = k.slice(0, 64);
+      if (!after.has(id) && (before.has(id) || d.first < done)) delete m[k];
+    }
     this.junkWraps.clear();
     this.save();
   }

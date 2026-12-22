@@ -59,11 +59,12 @@ test('what can\'t be seen is written out; ordinary text, accents and emoji stay 
   const p = s => plain(visible(s));
   assert.equal(visible('<a href="x">&\'</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
   assert.equal(visible('Grüße, naïve\nשלום 👩‍🌾❤️ 1️⃣ ©'), 'Grüße, naïve\nשלום 👩‍🌾❤️ 1️⃣ ©');
-  for (const cp of [0, 7, 9, 13, 0x7f, 0x85, 0xa0, 0xad, 0x34f, 0x61c, 0x115f, 0x180e, 0x2003, 0x200b, 0x200d, 0x200e, 0x200f, 0x2028, 0x202a, 0x202d, 0x202e, 0x202f, 0x2060, 0x2066, 0x2069, 0x2800, 0x3000, 0x3164, 0xe000, 0xfe0f, 0xfeff, 0xfff9, 0xe0041, 0xe0100, 0x378, 0xd800]) {
+  for (const cp of [0, 7, 9, 13, 0x7f, 0x85, 0xa0, 0xad, 0x34f, 0x61c, 0x115f, 0x180e, 0x2003, 0x200b, 0x200d, 0x200e, 0x200f, 0x2028, 0x202a, 0x202d, 0x202e, 0x202f, 0x2060, 0x2066, 0x2069, 0x2800, 0x3000, 0x3164, 0xe000, 0xfe0f, 0xfeff, 0xfff9, 0xfffc, 0xe0041, 0xe0100, 0x378, 0xd800]) {
     const c = String.fromCodePoint(cp), out = visible(`a${c}b`), code = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
     assert.ok(out.includes(code), code); assert.ok(!out.includes(c), `${code} itself is not in the page`);
   }
   assert.match(p('a' + ' '.repeat(300) + 'b'), /300 spaces/); assert.match(p('a' + '\n'.repeat(60) + 'b'), /59 empty lines/); assert.equal(p('a\n\nb'), 'a\n\nb');
+  assert.match(p('a' + '\n '.repeat(400) + 'b'), /a gap of 400 lines and 400 spaces/); assert.equal(p('a\n\n    b'), 'a\n\n    b'); assert.equal(p('a' + '\u200b'.repeat(500)), 'a500 × zero-width space U+200B');
   assert.match(p('e' + '\u0301'.repeat(30)), /accent U\+0301/); assert.equal(visible('e\u0301\u0323'), 'e\u0301\u0323');
 });
 
@@ -89,6 +90,26 @@ test('a question is told in everyday words and shown exactly as sent; one that h
   const c = JSON.stringify({ v: 'circle/1', type: 'lend', topic: 'cargo-bike', tags: [], at: 5 }).replace('{', '{"topic":"my-secret",');
   x.m.approvals.ask(makeRumor({ kind: 8446, created_at: 5, tags: [], content: c }, x.m.pubkey), a, 's');
   card = section(await x.get(), 'open'); assert.ok(!card.includes('Looking for')); assert.ok(card.includes('my-secret'));
+});
+
+test('an answer that is not on the owner\'s list is not called one that is', async t => {
+  const a = peer().pk, x = await mk(t), e = { v: 'circle/1', id: 'pump', type: 'lend', topic: 'bike-repair', tags: [], text: 'A pump to lend.', expires: nowSeconds() + 3600 };
+  x.m.approvals.ask(makeRumor({ kind: 8443, created_at: 5, tags: [['e', 'x']], content: JSON.stringify(e) }, x.m.pubkey), a, 's');
+  assert.match(await x.get(), /<strong>not<\/strong> on your list/); x.m.setEntries([e]); assert.match(await x.get(), /An answer from your list of things to share/);
+});
+
+test('text from right to left can\'t turn other lines around, and is pointed out; tags can\'t look like other tags', async t => {
+  const a = peer().pk, x = await mk(t); x.note('\u05d0 555 010', a, { tags: [['a | b\nc', ''], []] }); const html = await x.get();
+  assert.match(html, /runs from right to left/); assert.match(html, /class="text sent"/); assert.ok(!/ dir=/.test(html)); assert.match(html, /unicode-bidi:plaintext/);
+  assert.match(html, /<span class="val">a \| b<span class="mark">new line<\/span>c<\/span> <span class="val"><span class="mark">empty/); assert.equal([...section(html, 'open').matchAll(/<ul class="text tags"[^>]*>(<li>.*?<\/li>){2}<\/ul>/g)].length, 1);
+});
+
+test('messages made of characters that can\'t be seen don\'t blow up the page, and a long history doesn\'t either', async t => {
+  const a = peer().pk, x = await mk(t); x.note('\x7f'.repeat(38000), a); x.note('\x7f\x80'.repeat(9000) + 'end', a); x.note('a\x7f'.repeat(9000), a);
+  let html = await x.get(); assert.match(html, /38000 × invisible character U\+007F/); assert.ok(html.length < 2_000_000); assert.ok([...html.matchAll(/class="mark"/g)].length <= 402); assert.match(html, /end<\/div>/);
+  for (const o of x.m.outgoing()) await x.press('dont', o.token);
+  for (let i = 0; i < 40; i++) await x.press('send', x.note(`sent ${i}`, a));
+  html = await x.get(); assert.equal([...section(html, 'way').matchAll(/<h3/g)].length, 30); assert.match(html, /10 older ones not shown/);
 });
 
 test('a message dated outside any calendar, an empty one and a name lookup that fails don\'t break the page', async t => {
@@ -224,7 +245,49 @@ test('a message stopped after a relay was given it says so on its card, and is s
   const a = peer().pk, x = await mk(t, { list: [] }); x.relay = 'silent'; const token = x.note('Come to 14 Harbour Lane', a); await x.press('send', token);
   x.list = ADDRESS; for (const p of Object.values(x.m.st.pending)) p.last = 0; await x.m.retryPending();
   const html = await x.get(); assert.match(section(html, 'held'), /A relay may already have the copy/); assert.equal(section(html, 'way'), '');
-  assert.match(await x.press('dont', buttons(html)[1][1]), /may still arrive/); assert.equal(buttons(await x.get()).length, 0); assert.equal(section(await x.get(), 'way'), '');
+  assert.match(await x.press('dont', buttons(html)[1][1]), /may still arrive/); assert.equal(buttons(await x.get()).length, 0);
+  const way = section(await x.get(), 'way'); assert.match(way, /Not sent again\. A relay may already have a copy/); assert.equal([...way.matchAll(/<h3/g)].length, 1);
+});
+
+// ---- one message, several approvals ----
+
+test('a no to one of two equal drafts stops the message for good, also when the other one is on its way already', async t => {
+  const a = peer().pk, x = await mk(t); x.m.setContacts([a]); x.relay = 'none';
+  const at = Date.now; Date.now = () => 1_800_000_000_000; t.after(() => { Date.now = at; }); // the same second, so the same id
+  const [one, two] = [0, 0].map(() => x.m.prepareAsk({ type: 'help', topic: 'moving-day', tags: [] })); assert.equal(one.id, two.id);
+  await x.press('send', one.token); assert.match(section(await x.get(), 'open'), /on its way to them already/);
+  assert.match(await x.press('dont', two.token), /never left this computer/);
+  x.relay = 'takes'; for (const p of Object.values(x.m.st.pending)) p.last = 0; await x.m.retryPending(); await x.press('resume', one.token); assert.equal(x.out.length, 0);
+  assert.equal(section(await x.get(), 'way'), '');
+});
+
+test('a no to an equal draft when a relay has the message: it is told, and stays on the list', async t => {
+  const a = peer().pk, x = await mk(t), at = 1_800_000_000, one = x.note('hello', a, { at }), two = x.note('hello', a, { at });
+  await x.press('send', one); assert.match(await x.press('dont', two), /Too late/); assert.match(section(await x.get(), 'way'), /A relay has it/);
+});
+
+test('a card names everyone its button acts on, and nobody else as a recipient', async t => {
+  const a = peer().pk, b = peer().pk, x = await mk(t, { names: { [a]: 'ANN', [b]: 'BOB' } }), at = 1_800_000_000, both = x.note('hello', [a, b], { at }); x.m.approve(both, true);
+  const only = x.note('hello', a, { at }), title = html => plain(/<h3[^>]*>.*?<\/h3>/s.exec(html)?.[0] ?? '');
+  assert.match(title(section(await x.get(), 'unsent')), /ANN/); assert.match(title(section(await x.get(), 'unsent')), /BOB/);
+  await x.press('dont', only); const s = section(await x.get(), 'unsent'); assert.equal(title(s), 'To BOB'); assert.match(plain(s), /You took it back before it left/);
+  assert.match(await x.press('resume', both), /goes out to <bdi>BOB<\/bdi> now/); assert.deepEqual(x.out.map(w => w.tags[0][1]), [b]);
+  assert.doesNotMatch(section(await x.get(), 'way'), /may already have/);
+});
+
+test('what became of a message is known as long as the message is listed', async t => {
+  const a = peer().pk, x = await mk(t), real = Date.now; t.after(() => { Date.now = real; }); x.relay = 'none'; const token = x.note('hello', a); await x.press('send', token);
+  for (const p of Object.values(x.m.st.pending)) p.until = 0; await x.m.retryPending();
+  for (let day = 1; day < 20; day++) {
+    Date.now = () => real() + day * 86400_000; x.m.prune(); const html = await x.get(), listed = x.m.outgoing().length > 0;
+    assert.equal(section(html, 'way'), ''); assert.equal(/Nothing was sent/.test(section(html, 'failed')), listed);
+  }
+  assert.equal(x.m.outgoing().length, 0);
+});
+
+test('one recipient whose key is no good: the answer names those it goes to and those it doesn\'t', async t => {
+  const a = peer().pk, x = await mk(t, { names: { [a]: 'ANN', [badKey]: 'BAD' } }), said = await x.press('send', x.note('hello', [a, badKey]));
+  assert.match(said, /not to everyone/); assert.match(said, /Nothing was sent to <bdi>BAD/); assert.match(said, /goes out to <bdi>ANN<\/bdi> now/);
 });
 
 // ---- failures ----

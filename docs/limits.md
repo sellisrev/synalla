@@ -61,6 +61,9 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | The link is the key | Whoever has the page's link on this computer can answer for the owner. The program around the member must open it in the owner's browser and give it to no agent, log or chat |
 | Programs running as the owner are not kept out | An agent that can run any command as the owner can read the member's folder, the browser's history or its memory. The page stops tools, web sites and other people, not such a program |
 | Look-alike letters are not marked | A Cyrillic "а" looks like a Latin "a", in a message and in a name. The full key is always shown |
+| Names come from the program around the member | A name people chose for themselves could read like two names or like a label. Give the page the owner's own names |
+| "Allow this once" goes by kinds | If a second phone number is marked private after the card was opened, allowing the card sends both. The whole text was on the card |
+| Right-to-left text | It is pointed out and can be shown in the order it is sent, but the first view can show numbers beside it in another order |
 | The page doesn't refresh by itself | It shows how things were when it was opened. An answer is always judged by how things are when it arrives |
 | Answers are remembered while the page runs | After a restart an old form still can't send anything, but the page can no longer say what the earlier answer did |
 

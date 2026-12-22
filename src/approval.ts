@@ -254,15 +254,21 @@ export class Approvals {
     return a.state;
   }
 
-  /** A message the owner said yes to, or a held one: its id, its recipients, and those it was not taken out for yet. */
+  /** A message the owner said yes to, or can still answer: its id, its recipients, and those it was not taken out for yet. */
   approved(token: unknown): { id: string; to: string[]; left: string[]; state: ApprovalState } | null {
     const a = typeof token === 'string' ? this.get(token) : undefined;
-    if (!a || !(a.state === 'yes' || a.state === 'used' || a.state === 'held' || (a.state === 'expired' && a.left.length < a.to.length))) return null;
+    if (!a || !(a.state === 'yes' || a.state === 'used' || a.state === 'held' || a.state === 'open' || (a.state === 'expired' && a.left.length < a.to.length))) return null;
     return { id: a.rumor.id, to: [...a.to], left: [...a.left], state: a.state };
   }
 
+  /** Whether another approval or card could still send this same message to one of the same people. */
+  elsewhere(token: string): boolean {
+    const a = this.get(token);
+    return a !== undefined && [...this.items.values()].some(b => b !== a && b.rumor.id === a.rumor.id && (b.state === 'yes' || b.state === 'open' || b.state === 'held') && b.left.some(x => a.to.includes(x)));
+  }
+
   /**
-   * The owner's no after a yes. It is about the message, so the same message on another approval or card doesn't go to
+   * The owner's no, once the message is on its way or on another approval. It is about the message, so the same message on another approval or card doesn't go to
    * these recipients either. Copies already taken out are the caller's to stop.
    */
   takeBack(token: string): void {
