@@ -310,6 +310,9 @@ export class Member {
   }
 
   setEntries(entries: Entry[]) { this.st.entries = structuredClone(entries); this.save(); }
+  /** The owner's contacts, a copy. */
+  contacts(): string[] { return [...this.st.contacts]; }
+
   setContacts(pubkeys: string[]) {
     this.st.contacts = [...new Set(pubkeys)];
     this.gate.contacts = new Set(this.st.contacts);

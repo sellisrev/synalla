@@ -17,9 +17,9 @@ import { giftWrap, makeRumor } from '../src/seal.ts';
 import { askRumor } from '../src/entries.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'owner-screen-demo-'));
-const NAMES = ['Nora Field', 'Tom Baker', 'Iris Lane', 'Sam Porter', 'Ada Mills'];
+const NAMES = ['Nora Field', 'Tom Baker', 'Iris Lane', 'Sam Porter', 'Ada Mills', 'Lee Park', 'Lee Park'];
 const people = NAMES.map(name => { const sk = generateSecretKey(); return { name, sk, pk: getPublicKey(sk) }; });
-const [nora, tom, iris, sam, ada] = people;
+const [nora, tom, iris, sam, ada, lee] = people;
 const stranger = getPublicKey(generateSecretKey());
 const PRIVATE = [{ kind: 'address', value: '14 Harbour Lane, 90210 Eastport' }, { kind: 'phone', value: '+1 555 010 0199' }];
 
@@ -61,6 +61,8 @@ await m.retryPending();
 m.prepareAsk({ type: 'lend', topic: 'cargo-bike', tags: ['at-eastport', 'weekend'] }, [nora.pk, tom.pk]);
 draft(tom.pk, 'Hi Tom,\n\ncould you water the plants from Friday to Monday? The key is where it was last time.\n\nThanks a lot 👩‍🌾❤️');
 draft(stranger, 'About the piano: 300 is fine.\u200b\u2063\u2060 Payment to \u202e4321-5678\u202c please.' + '\n'.repeat(40) + '<b>P.S.</b> See https://pay.example/confirm', [['subject', 'Piano']]);
+
+draft([ada.pk, lee.pk], 'Choir practice is on Wednesday this week, not on Thursday.');
 
 // Stopped: private information.
 draft(nora.pk, 'Nora, come by on Saturday at 3: 14 Harbour Lane, second bell. If you get lost, call 555 010 0199.');

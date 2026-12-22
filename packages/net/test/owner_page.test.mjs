@@ -75,7 +75,7 @@ test('a waiting message: its whole text, its tags, every recipient with name and
   const token = x.note(evil, [a, b], { tags: [['subject', '<img src=x>\u200b']] }), html = await x.get(), card = section(html, 'open');
   assert.ok(card.includes(visible(evil))); assert.ok(card.includes(visible('<img src=x>\u200b'))); assert.ok(card.includes(visible('Nora <i>Field</i>\u202e')));
   assert.ok(!/<script|<img|<i>|href="http|action="http|\u202e|\u200b/.test(html)); assert.equal([...html.matchAll(/<a /g)].length, 1, 'only the page\'s own link');
-  for (const k of [a, b]) assert.ok(card.includes(k)); assert.match(card, /your contact/); assert.match(card, /not someone you or your contacts know/);
+  for (const k of [a, b]) assert.ok(card.includes(k)); assert.match(card, /, your contact/); assert.match(card, /Not one of your contacts, and nobody you know vouches for them/);
   assert.match(card, /Waits for your answer until \w{3}, \d+ \w+ \d{4}/);
   assert.deepEqual(buttons(html), [['send', token], ['dont', token]]);
   assert.ok(card.includes(x.m.approvals.view(token).fp)); assert.equal(html.indexOf(token) < html.indexOf('<button'), false, 'the token is in the buttons only');
@@ -85,11 +85,36 @@ test('a question is told in everyday words and shown exactly as sent; one that h
   const a = peer().pk, x = await mk(t); x.m.setContacts([a]);
   const p = x.m.prepareAsk({ type: 'lend', topic: 'cargo-bike', tags: ['weekend'] });
   let card = section(await x.get(), 'open');
-  assert.match(plain(card), /Looking forsomething to borrow/); assert.ok(card.includes(visible(x.m.outgoing()[0].rumor.content)));
+  assert.match(plain(card), /You are looking forsomething to borrow/); assert.match(plain(card), /Topic, as agents write itcargo-bike/); assert.match(plain(card), /as agents write itweekend/);
+  const [shown, more] = card.split('<details class="tech">'), json = visible(x.m.outgoing()[0].rumor.content);
+  assert.ok(!shown.includes(json)); assert.ok(more.includes(json)); assert.match(shown, /the exact form is under "Technical details"/);
   await x.press('dont', p.token);
   const c = JSON.stringify({ v: 'circle/1', type: 'lend', topic: 'cargo-bike', tags: [], at: 5 }).replace('{', '{"topic":"my-secret",');
   x.m.approvals.ask(makeRumor({ kind: 8446, created_at: 5, tags: [], content: c }, x.m.pubkey), a, 's');
-  card = section(await x.get(), 'open'); assert.ok(!card.includes('Looking for')); assert.ok(card.includes('my-secret'));
+  card = section(await x.get(), 'open'); assert.ok(!card.includes('looking for')); assert.ok(card.split('<details')[0].includes('my-secret'));
+});
+
+test('an answer in agent form: every part is a field, and the page says what is only in the details', async t => {
+  const a = peer().pk, x = await mk(t), q = 'ab'.repeat(32), e = { v: 'circle/1', id: 'secret-word', type: 'lend', topic: 'bike-repair', tags: ['at-eastport'], text: 'A pump \u05d0 5\u200b', expires: 1_900_000_001 };
+  const put = (content, tags) => { x.m.approvals.ask(makeRumor({ kind: 8443, created_at: 5, tags, content }, x.m.pubkey), a, 's'); };
+  put(JSON.stringify(e), [['e', q]]); let shown = section(await x.get(), 'open').split('<details class="tech">')[0];
+  for (const y of ['secret-word', 'bike-repair', 'at-eastport', 'zero-width space', 'runs from right to left', 'abababab…abababab']) assert.ok(shown.includes(y), y); assert.match(shown, /Good until<\/dt><dd>[^<]*:\d\d:\d\d/); assert.ok(!shown.includes('&quot;v&quot;'));
+  for (const o of x.m.outgoing()) await x.press('dont', o.token);
+  for (const tags of [[['e', q, 'more']], [['e', q], ['x', 'y']], [['p', q]], [['e', 'hello']]]) { put(JSON.stringify(e), tags); const s = section(await x.get(), 'open').split('<details class="tech">')[0]; assert.ok(s.includes('Sent along with it')); assert.ok(s.includes(tags.at(-1).at(-1))); for (const o of x.m.outgoing()) if (o.state === 'open') await x.press('dont', o.token); }
+  put(JSON.stringify(e, null, 1), [['e', q]]); shown = section(await x.get(), 'open').split('<details class="tech">')[0]; assert.ok(shown.includes('&quot;v&quot;')); assert.ok(shown.includes(q));
+});
+
+test('one contact is named once and the key is in the details; anyone the name doesn\'t tell apart has the key beside it', async t => {
+  const [a, b, c, d, e, f] = Array.from({ length: 6 }, () => peer().pk), short = k => `${k.slice(0, 8)}…${k.slice(-8)}`;
+  const x = await mk(t, { names: { [a]: 'Ann', [b]: 'Lee Park', [c]: 'l\u00e9e\u200b park', [d]: 'Dan', [e]: 'ann' } }); x.m.setContacts([a, b, c, f]); assert.deepEqual(x.m.contacts(), [a, b, c, f]); x.m.contacts().pop(); assert.equal(x.m.contacts().length, 4);
+  const card = async to => { const token = x.note('hello', to), s = section(await x.get(), 'open'); await x.press('dont', token); const [shown, more] = s.split('<details class="tech">'); for (const k of [to].flat()) assert.ok(more.includes(k), 'the full key is in the details'); return shown; };
+  let s = await card(a); assert.match(plain(s), /To Ann, your contact/); assert.equal(s.split('Ann').length, 2, 'named once'); assert.ok(!s.includes(short(a)) && !s.includes(a)); assert.ok(!s.includes('class="people"'));
+  s = await card(b); assert.match(s, /has the same name/); assert.ok(s.includes(b), 'the other Lee is not on the page, but a contact');
+  s = await card(d); assert.match(plain(s), /To DanNot one of your contacts, and nobody you know vouches for them\. Key/); assert.ok(s.includes(short(d)) && !s.includes(d));
+  s = await card(e); assert.match(s, /Not one of your contacts/); assert.match(s, /has the same name/); assert.ok(s.includes(e));
+  s = await card(f); assert.match(plain(s), /To someone without a name here, your contact/); assert.ok(s.includes(short(f)));
+  s = await card([a, b, d]); assert.match(plain(s), /To 3 people/); assert.match(plain(s), /Ann, your contact/); assert.ok(s.includes(b) && s.includes(short(d)) && !s.includes(short(a)));
+  assert.ok((await x.press('send', x.note('two', [a, b]))).includes(short(b)), 'the answer page tells them apart as well');
 });
 
 test('an answer that is not on the owner\'s list is not called one that is', async t => {
@@ -194,7 +219,7 @@ test('a message to several people: each copy is judged by where it is, on the pa
   x.m.pool.publish = async (w, rs, may) => { may(); return [{ relay: rs[0], message: '', ...says[all.findIndex(p => p.pk === w.tags[0][1])] }]; };
   await x.press('send', token); const way = plain(section(await x.get(), 'way'));
   assert.match(way, /A relay has it.*/s); assert.match(way, /has not confirmed\. The relay may/); assert.match(way, /still on this computer/);
-  const said = await x.press('takeback', token); assert.match(said, /never left.*may still arrive.*P1.*Too late for <bdi>P0/s); assert.match(said, /message to <bdi>P2<\/bdi> never left/);
+  const said = await x.press('takeback', token); assert.match(said, /never left.*may still arrive.*P1.*Too late for <bdi>P0/s); assert.match(said, /message to <bdi>P2<\/bdi> \(key \w+…\w+\) never left/);
 });
 
 test('an ack moves the message to Arrived; one given up on is under Could not be delivered, with what is known', async t => {
@@ -268,10 +293,10 @@ test('a no to an equal draft when a relay has the message: it is told, and stays
 
 test('a card names everyone its button acts on, and nobody else as a recipient', async t => {
   const a = peer().pk, b = peer().pk, x = await mk(t, { names: { [a]: 'ANN', [b]: 'BOB' } }), at = 1_800_000_000, both = x.note('hello', [a, b], { at }); x.m.approve(both, true);
-  const only = x.note('hello', a, { at }), title = html => plain(/<h3[^>]*>.*?<\/h3>/s.exec(html)?.[0] ?? '');
+  const only = x.note('hello', a, { at }), title = html => plain(/<h3[^>]*>.*?<div class="text"/s.exec(html)?.[0] ?? '');
   assert.match(title(section(await x.get(), 'unsent')), /ANN/); assert.match(title(section(await x.get(), 'unsent')), /BOB/);
-  await x.press('dont', only); const s = section(await x.get(), 'unsent'); assert.equal(title(s), 'To BOB'); assert.match(plain(s), /You took it back before it left/);
-  assert.match(await x.press('resume', both), /goes out to <bdi>BOB<\/bdi> now/); assert.deepEqual(x.out.map(w => w.tags[0][1]), [b]);
+  await x.press('dont', only); const s = section(await x.get(), 'unsent'); assert.match(title(s), /^To BOB/); assert.match(title(s), /doesn't send it to these people.*ANN/s); assert.match(plain(s), /You took it back before it left/);
+  assert.match(await x.press('resume', both), /goes out to <bdi>BOB<\/bdi> \(key \w+…\w+\) now/); assert.deepEqual(x.out.map(w => w.tags[0][1]), [b]);
   assert.doesNotMatch(section(await x.get(), 'way'), /may already have/);
 });
 
@@ -287,7 +312,7 @@ test('what became of a message is known as long as the message is listed', async
 
 test('one recipient whose key is no good: the answer names those it goes to and those it doesn\'t', async t => {
   const a = peer().pk, x = await mk(t, { names: { [a]: 'ANN', [badKey]: 'BAD' } }), said = await x.press('send', x.note('hello', [a, badKey]));
-  assert.match(said, /not to everyone/); assert.match(said, /Nothing was sent to <bdi>BAD/); assert.match(said, /goes out to <bdi>ANN<\/bdi> now/);
+  assert.match(said, /not to everyone/); assert.match(said, /Nothing was sent to <bdi>BAD/); assert.match(said, /goes out to <bdi>ANN<\/bdi> \(key \w+…\w+\) now/);
 });
 
 // ---- failures ----

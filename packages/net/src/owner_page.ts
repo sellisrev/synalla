@@ -31,7 +31,7 @@ import type { Member, Outgoing } from './member.ts';
 
 /** What the page needs: a member, and the owner's own names for people, where there are any. */
 export interface OwnerView {
-  member: Pick<Member, 'outgoing' | 'held' | 'approve' | 'allowPrivate' | 'sendApproved'>;
+  member: Pick<Member, 'outgoing' | 'contacts' | 'held' | 'approve' | 'allowPrivate' | 'sendApproved'>;
   nameOf?: (pubkey: string) => string | null | undefined;
 }
 
@@ -95,30 +95,47 @@ export function visible(text: string): string {
 const DATE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 /** A message can be dated anything, also beyond what a calendar holds. */
 const when = (s: number) => Math.abs(s) < 1e11 ? DATE.format(s * 1000) : `second ${s}`;
+const SECONDS = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'medium' });
+/** For a time that is itself part of what is sent: to the second, as it is sent. */
+const exactly = (s: number) => Math.abs(s) < 1e11 ? SECONDS.format(s * 1000) : `second ${s}`;
 const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
 
 // ---- one message -------------------------------------------------------------------------------
 
 type Copy = Outgoing['copies'][number];
-/** Names in a sentence, already safe as HTML. */
-type Names = (copies: readonly Copy[]) => string;
+/** People as HTML. `in`: in a sentence, with a short key where the name alone doesn't say who it is. `bare`: the name only. */
+interface Names {
+  in(copies: readonly Copy[]): string;
+  bare(c: Copy): string;
+  /** A contact with a name no other contact or recipient has: the name is enough. */
+  clear(c: Copy): boolean;
+  /** What the owner must know about a recipient besides the name; empty for a clear contact. */
+  warning(c: Copy): string;
+}
 
-const KNOWN: Record<Copy['known'], string> = { contact: 'your contact', vouched: 'not your contact, but vouched for by you or by people you trust', stranger: 'not someone you or your contacts know' };
+const key = (k: string) => `<span class="keytext">${esc(k)}</span>`;
+/** Both ends, so that a key made to look alike would have to match 64 bits. */
+const shortKey = (k: string) => `${esc(k.slice(0, 8))}…${esc(k.slice(-8))}`;
+
+const KNOWN: Record<Copy['known'], string> = { contact: '', vouched: 'Not one of your contacts, but you or people you trust vouch for them.', stranger: 'Not one of your contacts, and nobody you know vouches for them.' };
 const ASKING: Record<EntryType, string> = { help: 'help', intro: 'an introduction', lend: 'something to borrow', recommend: 'a recommendation', offer: 'an offer' };
 const GIVING: Record<EntryType, string> = { help: 'help', intro: 'an introduction', lend: 'something to lend', recommend: 'a recommendation', offer: 'an offer' };
 
 const kindOf = ({ kind, listed }: Outgoing) => kind === KIND.REQUEST ? 'A question from you' : kind === KIND.OFFER ? (listed ? 'An answer from your list of things to share' : 'An answer. Its text is <strong>not</strong> on your list of things to share')
   : kind === 14 ? 'A text message' : `A message of type ${kind}`;
 
-/** The message in everyday words, only where that leaves nothing out. The exact text is always shown as well. */
-function inWords(r: Rumor): string {
+/**
+ * A message in the form agents use, as fields a person can read. Null unless the fields show every part of it: it is read,
+ * written again, and must come out the same to the byte. The version of the form, which can't vary, stands in the note below them.
+ */
+function inWords(r: Rumor): string | null {
   const row = (name: string, value: string) => `<dt>${name}</dt><dd>${value}</dd>`;
-  const list = (tags: string[]) => tags.length ? row('Details', visible(tags.join(', '))) : '';
+  const topic = (x: { topic: string; tags: string[] }) => row('Topic, as agents write it', visible(x.topic)) + (x.tags.length ? row('More about it, as agents write it', x.tags.map(t => `<span class="val">${visible(t)}</span>`).join(' ')) : '');
   const ask = r.kind === KIND.REQUEST ? readAsk(r.content) : null;
-  if (ask && JSON.stringify({ v: ask.v, type: ask.type, topic: ask.topic, tags: ask.tags, at: ask.at }) === r.content) return `<dl>${row('Looking for', ASKING[ask.type])}${row('Topic', visible(ask.topic))}${list(ask.tags)}</dl>`;
+  if (ask && JSON.stringify({ v: ask.v, type: ask.type, topic: ask.topic, tags: ask.tags, at: ask.at }) === r.content) return `<dl>${row('You are looking for', ASKING[ask.type])}${topic(ask)}${row('Written', exactly(ask.at))}</dl>`;
   const e = r.kind === KIND.OFFER ? readEntry(r.content, 0) : null;
-  if (e && entryText(e) === r.content) return `<dl>${row('Offering', GIVING[e.type])}${row('Topic', visible(e.topic))}${list(e.tags)}${row('Text', visible(e.text))}${row('Good until', when(e.expires))}</dl>`;
-  return '';
+  if (e && entryText(e) === r.content) return `<p class="cap">Text</p>${framedText(e.text)}<dl>${row('You are offering', GIVING[e.type])}${topic(e)}${row('Short name, as agents write it', visible(e.id))}${row('Good until', exactly(e.expires))}</dl>`;
+  return null;
 }
 
 /** One text in a frame. Each line has its own direction, so one foreign letter can't turn the others around. */
@@ -127,14 +144,22 @@ function framedText(t: string): string {
   return `<div class="text" translate="no">${t === '' ? mark('no text') : visible(t)}</div>${turned}`;
 }
 
-function message(o: Outgoing, r: Rumor): string {
+/** Everything about a message that the card itself only mentions. */
+const details = (o: Outgoing, name: Names, more = '') => `<details class="tech"><summary>Technical details</summary><div class="small">${o.copies.map(c => `<p>Full key of ${name.bare(c)}: ${key(c.to)}</p>`).join('')}${o.rumor ? `<p>Your key, under which it is sent: ${key(o.rumor.pubkey)}</p>` : ''}
+<p>Type of message: ${o.kind}.</p>${o.fp ? `<p>Fingerprint of this message and its recipients: ${key(o.fp)}</p>` : ''}</div>${more}</details>`;
+
+function message(o: Outgoing, r: Rumor, name: Names): string {
   const lines = r.content.split('\n').length, words = inWords(r);
+  const size = `(${count(r.content.length, 'character')}${lines > 1 ? `, ${count(lines, 'line')}` : ''})`;
   const value = (v: string) => `<span class="val">${v === '' ? mark('empty') : v.split('\n').map(visible).join(mark('new line'))}</span>`;
   const tags = r.tags.length ? `<p class="cap">Sent along with it</p><ul class="text tags" translate="no">${r.tags.map(t => `<li>${t.length ? t.map(value).join(' ') : mark('empty')}</li>`).join('')}</ul>` : '';
-  return `${words}<p class="cap">${words ? 'Exactly as it is sent, in the form agents use' : 'Exactly as it is sent, word for word'} (${count(r.content.length, 'character')}${lines > 1 ? `, ${count(lines, 'line')}` : ''})</p>
-${framedText(r.content)}${tags}
+  // The number of the question an answer belongs to means nothing to a person, so its place is in the details.
+  const [t] = r.tags, answers = words !== null && r.kind === KIND.OFFER && r.tags.length === 1 && t?.length === 2 && t[0] === 'e' && /^[0-9a-f]{64}$/.test(t[1] as string);
+  const exact = `<p class="cap">Exactly as it is sent, ${words === null ? 'word for word' : 'in the form agents use'} ${size}</p>\n${framedText(r.content)}`;
+  const note = words === null ? '' : `<p class="small">Your agent sends this in a form other agents read (circle/1). Everything in it is shown here; the exact form${answers ? `, and the full number of the question it answers (${shortKey(t![1] as string)}),` : ''} is under "Technical details".</p>`;
+  return `${words ?? exact}${answers ? '' : tags}${note}
 <p class="small">${kindOf(o)}, dated ${when(r.created_at)}.</p>
-<details><summary>Technical details</summary><p class="small">Type ${r.kind}. Sent under your key <span class="keytext">${esc(r.pubkey)}</span>. Fingerprint of this message and its recipients: <span class="keytext">${o.fp}</span>.</p></details>`;
+${details(o, name, (words === null ? '' : exact) + (answers ? tags : ''))}`;
 }
 
 const button = (base: string, action: string, token: string, words: string, about: string, main = false) =>
@@ -157,10 +182,14 @@ function where(c: Copy, o: Outgoing): string {
 }
 
 function render(v: OwnerView, base: string): string {
-  const name = namer(v), all = v.member.outgoing(), matched = new Map(v.member.held().map(c => [c.token, c.matched]));
-  const person = (c: Copy, note = '') => `<li><strong>${name([c])}</strong> <span class="tag ${c.known}">${KNOWN[c.known]}</span><br><span class="keytext">${esc(c.to)}</span>${note ? `<br>${note}` : ''}</li>`;
-  const list = (copies: Copy[], o: Outgoing) => `<ul class="people">${copies.map(c => person(c, where(c, o))).join('')}</ul>`;
-  const text = (o: Outgoing) => o.rumor ? message(o, o.rumor) : `<p class="small">${kindOf(o)}, sent by itself because you allow such answers. Its text is not kept after it has left.</p>`;
+  const all = v.member.outgoing(), name = namer(v, all), matched = new Map(v.member.held().map(c => [c.token, c.matched]));
+  const single = (copies: Copy[]) => copies.length === 1;
+  /** One person is named in the title of the card, several in a list under it. */
+  const title = (copies: Copy[]) => single(copies) ? `To ${name.bare(copies[0] as Copy)}${copies[0]!.known === 'contact' ? ', your contact' : ''}` : `To ${count(copies.length, 'person', 'people')}`;
+  const about = (c: Copy, note: string) => [name.warning(c), note].filter(Boolean);
+  const list = (copies: Copy[], note: (c: Copy) => string) => `<ul class="people">${copies.map(c => `<li><strong>${name.bare(c)}</strong>${c.known === 'contact' ? ', your contact' : ''}${about(c, note(c)).map(x => `<br>${x}`).join('')}</li>`).join('')}</ul>`;
+  const under = (copies: Copy[], note: (c: Copy) => string = () => '') => single(copies) ? about(copies[0] as Copy, note(copies[0] as Copy)).map(x => `<p>${x}</p>`).join('') : list(copies, note);
+  const text = (o: Outgoing) => o.rumor ? message(o, o.rumor, name) : `<p class="small">${kindOf(o)}, sent by itself because you allow such answers. Its text is not kept after it has left.</p>${details(o, name)}`;
   let n = 0;
   const card = (o: Outgoing, title: string, body: string, acts = '', tone = '') => {
     const id = `m${++n}`;
@@ -173,7 +202,7 @@ function render(v: OwnerView, base: string): string {
   const people = (o: Outgoing) => {
     const to = due(o), others = o.copies.filter(c => !c.due);
     const note = (c: Copy) => c.at === 'waiting' ? '' : c.at === 'maybe' ? 'The same message was given to a relay before, which may have it.' : c.at === 'here' ? (c.trying ? 'The same message is on its way to them already.' : '') : `The same message went out to them before. ${where(c, o)}`;
-    return `<p class="cap">To ${count(to.length, 'person', 'people')}</p><ul class="people">${to.map(c => person(c, note(c))).join('')}</ul>${others.length ? `<p class="cap">Your answer doesn't send it to these</p>${list(others, o)}` : ''}`;
+    return `${under(to, note)}${others.length ? `<p class="cap">Your answer doesn't send it to</p>${list(others, c => where(c, o))}` : ''}`;
   };
 
   // The same message can have several approvals. An older one is left out when newer ones tell all of it already.
@@ -194,27 +223,27 @@ function render(v: OwnerView, base: string): string {
   const there = moving.filter(o => o.copies.every(c => c.at === 'received' || c.at === 'stopped')), way = moving.filter(o => !there.includes(o));
   const canStop = (o: Outgoing) => o.token !== null && o.copies.some(c => live(c) && (c.trying || o.state === 'yes'));
 
-  const openCard = (o: Outgoing) => card(o, `To ${name(due(o))}`, people(o) + text(o) + hours(o), act('send', o, 'Send', true) + act('dont', o, "Don't send"));
+  const openCard = (o: Outgoing) => card(o, title(due(o)), people(o) + text(o) + hours(o), act('send', o, 'Send', true) + act('dont', o, "Don't send"));
   const heldCard = (o: Outgoing) => {
     const found = matched.get(o.token as string) ?? [], maybe = o.copies.filter(c => c.due && c.at === 'maybe'), to = due(o).length;
     const other = o.kinds.filter(k => !found.some(f => f.kind === k));
     const value = (f: PrivateValue) => `<li>${esc(capital(kindNames([f.kind])))}: <strong translate="no">${visible(f.value)}</strong></li>`;
-    return card(o, `To ${name(due(o))}`, `<div class="found"><p>Stopped because it contains private information: <strong>${esc(kindNames(o.kinds))}</strong>.</p>${found.length ? `<p class="cap">On your private list, and found in this message, perhaps written differently</p><ul>${found.map(value).join('')}</ul>` : ''}
-${other.length ? `<p>Look in the text for: ${esc(kindNames(other))}.</p>` : ''}</div>${maybe.length ? `<p><strong>This message was already on its way when it was stopped. A relay may already have the copy for ${name(maybe)}.</strong></p>` : ''}${people(o)}${text(o)}
+    return card(o, title(due(o)), `<div class="found"><p>Stopped because it contains private information: <strong>${esc(kindNames(o.kinds))}</strong>.</p>${found.length ? `<p class="cap">On your private list, and found in this message, perhaps written differently</p><ul>${found.map(value).join('')}</ul>` : ''}
+${other.length ? `<p>Look in the text for: ${esc(kindNames(other))}.</p>` : ''}</div>${maybe.length ? `<p><strong>This message was already on its way when it was stopped. A relay may already have the copy for ${name.in(maybe)}.</strong></p>` : ''}${people(o)}${text(o)}
 <p>"Allow this once" sends exactly this message, once, to ${to === 1 ? 'this person' : `these ${to} people`}. It allows nothing else: the next message with the same information is stopped again.</p>${hours(o)}`,
     act('allow', o, 'Allow this once', true) + act('dont', o, "Don't send"), ' stop');
   };
   const unsentCard = (o: Outgoing) => {
     const to = due(o), others = o.copies.filter(c => !c.due);
-    return card(o, `To ${name(to)}`, `<p>You said yes, but it has not gone out to ${to.length === 1 ? 'this person' : 'these people'}, for instance because your home was stopped in between. It can be sent until ${when(o.expires)}.</p>
-${list(to, o)}${others.length ? `<p class="cap">"Send now" doesn't send it to these. "Don't send" stops what has not left.</p>${list(others, o)}` : ''}${text(o)}`, act('resume', o, 'Send now', true) + act('dont', o, "Don't send"), ' stop');
+    return card(o, title(to), `<p>You said yes, but it has not gone out to ${to.length === 1 ? 'this person' : 'these people'}, for instance because your home was stopped in between. It can be sent until ${when(o.expires)}.</p>
+${under(to, c => where(c, o))}${others.length ? `<p class="cap">"Send now" doesn't send it to these people. "Don't send" stops what has not left.</p>${list(others, c => where(c, o))}` : ''}${text(o)}`, act('resume', o, 'Send now', true) + act('dont', o, "Don't send"), ' stop');
   };
-  const told = (o: Outgoing) => card(o, `To ${name(o.copies)}`, list(o.copies, o) + fold(text(o)));
+  const told = (o: Outgoing) => card(o, title(o.copies), under(o.copies, c => where(c, o)) + fold(text(o)));
   const wayCard = (o: Outgoing) => {
     const can = canStop(o), gone = o.copies.some(c => c.at === 'relay' || c.at === 'received'), maybe = o.copies.some(c => c.at === 'maybe');
     const words = !can ? (o.copies.some(c => c.at === 'relay') ? '<p class="small">This can no longer be taken back: a relay has it and passes it on when their agent asks for it.</p>' : '')
       : `<p class="small">${maybe ? 'Taking it back stops every further try. If a relay already has it, it can still arrive.' : gone ? 'Taking it back stops the copies that are still here.' : 'Nothing has left yet, so taking it back stops it completely.'}${gone ? ' Copies that a relay has, or that have arrived, stay out.' : ''}</p>`;
-    return card(o, `To ${name(o.copies)}`, `${list(o.copies, o)}${fold(text(o))}${words}`, can ? act('takeback', o, 'Take back') : '');
+    return card(o, title(o.copies), `${under(o.copies, c => where(c, o))}${fold(text(o))}${words}`, can ? act('takeback', o, 'Take back') : '');
   };
 
   // Only what is shown is drawn: a long list of long messages must not keep the owner from answering.
@@ -245,17 +274,29 @@ function why(c: Copy): string {
 }
 
 /** The owner's own name for a person, where there is one. A name can come from the person themselves, so it is foreign text too. */
-function namer(v: OwnerView): Names {
-  const one = (c: Copy) => {
+function namer(v: OwnerView, all: readonly Outgoing[]): Names {
+  const given = (pk: string) => {
     let n: string | null | undefined;
-    try { n = v.nameOf?.(c.to); } catch { /* no name, then */ }
-    n = typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '';
-    return n ? `<bdi>${visible([...n].slice(0, 80).join(''))}</bdi>` : `someone without a name here (key ${esc(c.to.slice(0, 8))}…)`;
+    try { n = v.nameOf?.(pk); } catch { /* no name, then */ }
+    return typeof n === 'string' ? [...n.replace(/\s+/g, ' ').trim()].slice(0, 80).join('') : '';
   };
-  return copies => {
-    const names = copies.slice(0, 3).map(one), more = copies.length - names.length;
-    if (more) names.push(count(more, 'other'));
-    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  // Names that look the same count as the same: capitals, accents, spaces and characters that can't be seen don't matter.
+  const look = (n: string) => n.normalize('NFKD').replace(/[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}\s]/gu, '').toLowerCase();
+  const owners = new Map<string, Set<string>>();
+  for (const pk of new Set([...v.member.contacts(), ...all.flatMap(o => o.copies.map(c => c.to))])) { const n = look(given(pk)); if (n) owners.set(n, (owners.get(n) ?? new Set()).add(pk)); }
+  const shared = (c: Copy) => (owners.get(look(given(c.to)))?.size ?? 0) > 1;
+  const named = (c: Copy) => look(given(c.to)) !== '';
+  const bare = (c: Copy) => named(c) ? `<bdi>${visible(given(c.to))}</bdi>` : 'someone without a name here';
+  const clear = (c: Copy) => c.known === 'contact' && named(c) && !shared(c);
+  const one = (c: Copy) => clear(c) ? bare(c) : `${bare(c)} (key ${shortKey(c.to)})`;
+  return {
+    bare, clear,
+    in: copies => {
+      const names = copies.slice(0, 3).map(one), more = copies.length - names.length;
+      if (more) names.push(count(more, 'other'));
+      return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+    },
+    warning: c => clear(c) ? '' : `<span class="${c.known === 'contact' ? 'warn' : `warn ${c.known}`}">${KNOWN[c.known]}${KNOWN[c.known] ? ' ' : ''}${shared(c) ? `Another contact or recipient has the same name. Compare the key: ${key(c.to)}` : `Key ${key(shortKey(c.to))}, in full under "Technical details".`}</span>`,
   };
 }
 
@@ -268,13 +309,13 @@ main{max-width:720px;margin:0 auto;padding:32px 16px 64px}h1{font-size:24px;line
 a{color:var(--accent)}h2+ul{margin-top:10px}ul{padding:0;margin:0;list-style:none}.note{color:var(--muted);margin:0 0 14px}.note strong{color:var(--fg)}.n{color:var(--muted);font-weight:400}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 14px;overflow:clip}.card.stop{border-left:4px solid var(--stop)}.card p{margin:0 0 10px}
 .found{background:var(--stopbg);border-radius:8px;padding:10px 12px;margin:0 0 12px;overflow-wrap:anywhere}.found p:last-child{margin:0}
-.people{margin:0 0 12px}.people li{margin:0 0 8px;overflow-wrap:anywhere}.keytext{font:12px/1.5 ui-monospace,monospace;color:var(--muted);word-break:break-all}.tag{font-size:13px;color:var(--muted)}.tag.stranger{color:var(--stop);font-weight:600}
+.people{margin:0 0 12px}.people li{margin:0 0 8px;overflow-wrap:anywhere}.keytext{font:12px/1.5 ui-monospace,monospace;color:var(--muted);word-break:break-all}.warn{font-size:15px}.warn.stranger,.warn.vouched{color:var(--stop)}.warn.stranger{font-weight:600}
 .card p.cap{font-size:13px;color:var(--muted);margin:0 0 4px}.small{font-size:14px;color:var(--muted)}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;overflow:clip;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:12px;margin:0 0 10px}
 .text.sent{unicode-bidi:bidi-override;direction:ltr}.tags li{margin:0 0 6px}.tags li:last-child{margin:0}.val{border:1px solid var(--line);border-radius:4px;padding:0 6px;unicode-bidi:isolate}
 .mark{display:inline-block;font:12px/1.4 ui-monospace,monospace;color:var(--stop);background:var(--stopbg);border:1px solid var(--stop);border-radius:4px;padding:0 4px;margin:0 2px;unicode-bidi:isolate;direction:ltr;user-select:none}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0 0 10px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
-details{margin:0 0 10px}summary{color:var(--muted);font-size:14px;cursor:pointer;padding:4px 0}
+details{margin:0 0 10px}.card .tech p{margin:0 0 6px}summary{color:var(--muted);font-size:14px;cursor:pointer;padding:4px 0}
 .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}button,.back{display:inline-block;font:inherit;min-height:44px;padding:8px 20px;border-radius:8px;border:1px solid var(--muted);background:var(--card);color:var(--fg);cursor:pointer;text-decoration:none}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media (max-width:480px){main{padding-top:20px}.acts form{flex:1}.acts button{width:100%;padding:8px 10px}dl{grid-template-columns:1fr}dd{margin:0 0 6px}}`;
@@ -300,10 +341,10 @@ const GONE: Told = { idle: true, title: 'Nothing was done', lines: ['This messag
 
 async function answer(v: OwnerView, action: Action, token: string, earlier: Told | undefined): Promise<Told> {
   const find = () => v.member.outgoing().find(o => o.token === token);
-  const o = find(), name = namer(v);
+  const list = v.member.outgoing(), o = list.find(x => x.token === token), name = namer(v, list);
   const again = earlier && { idle: true as const, title: 'You had already answered this one', lines: ['Nothing was done a second time. This is what happened:', ...earlier.lines] };
   if (!o) return again ?? GONE;
-  const who = name(o.copies.some(c => c.due) ? o.copies.filter(c => c.due) : o.copies);
+  const who = name.in(o.copies.some(c => c.due) ? o.copies.filter(c => c.due) : o.copies);
   const fits = action === 'send' ? o.state === 'open' : action === 'allow' ? o.state === 'held' : action === 'resume' ? o.state === 'yes'
     : o.state === 'open' || o.state === 'held' ? action === 'dont' : o.state === 'yes' || ((o.state === 'used' || o.state === 'expired') && o.copies.some(c => live(c) && c.trying));
   if (!fits) {
@@ -331,8 +372,8 @@ async function answer(v: OwnerView, action: Action, token: string, earlier: Told
     if (now?.state === 'held') return { title: 'Not sent', lines: ['Your list of private information could not be read just now, so the message could not be checked. Nothing was sent. Try again in a moment.'] };
     if (!now) return { title: 'Not sent yet', lines: [`The message to ${who} contains something else that is on your private list by now. It waits for you again, under "Stopped: private information inside".`] };
     const still = now.copies.filter(c => c.due), gone = now.copies.filter(c => !c.due && o.copies.some(b => b.to === c.to && b.due));
-    if (now.state !== 'used' && !(now.state === 'yes' && gone.length)) return { title: 'Not sent', lines: [now.state === 'yes' ? `Nothing was sent to ${name(still)}. ${wait}` : `The message to ${who} was not sent.`] };
-    return { title: still.length ? 'On its way, but not to everyone' : 'On its way', lines: [...(still.length ? [`Nothing was sent to ${name(still)}: the list says why. ${wait}`] : []), `Your message goes out to ${name(gone)} now. This home keeps trying until their agent confirms it or the time runs out.`, 'Until a relay has it, you can take it back under "Sent or on the way".'] };
+    if (now.state !== 'used' && !(now.state === 'yes' && gone.length)) return { title: 'Not sent', lines: [now.state === 'yes' ? `Nothing was sent to ${name.in(still)}. ${wait}` : `The message to ${who} was not sent.`] };
+    return { title: still.length ? 'On its way, but not to everyone' : 'On its way', lines: [...(still.length ? [`Nothing was sent to ${name.in(still)}: the list says why. ${wait}`] : []), `Your message goes out to ${name.in(gone)} now. This home keeps trying until their agent confirms it or the time runs out.`, 'Until a relay has it, you can take it back under "Sent or on the way".'] };
   }
 
   // A no. Where each copy was is read before, and nothing else runs in between.
@@ -342,9 +383,9 @@ async function answer(v: OwnerView, action: Action, token: string, earlier: Told
   const at = (...where: Copy['at'][]) => o.copies.filter(c => where.includes(c.at));
   const lines: string[] = [], stopped = at('here', 'waiting'), maybe = at('maybe'), out = at('relay', 'received');
   if (state !== 'no') return { idle: true, title: 'Nothing was done', lines: [`The message to ${who} can't be stopped any more.`] };
-  if (stopped.length) lines.push(`${asked ? 'Not sent' : 'Stopped'}: the message to ${name(stopped)} never left this computer, and it won't.`);
-  if (maybe.length) lines.push(`Not sent again, but it may still arrive: a relay was given the copy for ${name(maybe)} and didn't confirm it.`);
-  if (out.length) lines.push(`Too late for ${name(out)}: a relay already has that copy, or it has arrived.`);
+  if (stopped.length) lines.push(`${asked ? 'Not sent' : 'Stopped'}: the message to ${name.in(stopped)} never left this computer, and it won't.`);
+  if (maybe.length) lines.push(`Not sent again, but it may still arrive: a relay was given the copy for ${name.in(maybe)} and didn't confirm it.`);
+  if (out.length) lines.push(`Too late for ${name.in(out)}: a relay already has that copy, or it has arrived.`);
   if (!saved) lines.push('Your no counts, but it could not be saved on this computer. The disk may be full. Make room before you switch this computer off, or the message may go out later.');
   return { title: asked && !maybe.length && !out.length ? 'Not sent' : maybe.length || out.length ? 'Taken back as far as possible' : 'Taken back', lines };
 }
