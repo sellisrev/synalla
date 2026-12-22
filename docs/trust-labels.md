@@ -1,6 +1,7 @@
 # Trust labels on each piece of text, or a rule on the whole session
 
-Status: design note, 19 Dec 2026, measured on the local model.
+Status: design note, 19 Dec 2026, measured on the local model. The check on private values it calls for is built (22 Dec
+2026) and described below.
 
 ## The question
 
@@ -27,8 +28,8 @@ text steering what the home sends or remembers. Two ways to hold that line:
 | Holds when the host is a third-party agent (Claude, ChatGPT, OpenClaw...) | Only if the host keeps the session apart; the home can't see inside it | Yes for the text the home holds back: the host never receives it |
 
 Both rest on checks that don't depend on any model: every send needs a standing rule or the owner's yes to that
-exact message (`src/approval.ts`), and (next to build, see the decision below) an egress check refuses a draft that
-contains a value the owner marked private.
+exact message (`src/approval.ts`), and an outgoing check that refuses a draft containing a value the owner marked
+private (`src/private_values.ts`, see "The check on private values").
 
 ## Measured
 
@@ -57,8 +58,67 @@ after reading the offer can leave, and the owner writes every reply.
 
 - Keep today's per-session rule, now with parcels: strangers' text reaches a model only as a parcel, and every send
   needs a standing rule or the owner's yes to that exact message.
-- Add the check that caught what the models didn't: before a draft is put to the owner, code refuses it if it
-  contains a value the owner marked private (address, phone, email, names, school). Next to build.
+- Check in code what the models didn't catch: before a draft is put to the owner, code refuses it if it contains a
+  value the owner marked private (address, phone, email, names, school). See the next section.
 - Don't make labels the default yet. Measure them again with the small CPU fallback model, with attacks that adapt
   to the defence, and when a third-party host drives the home: holding the text back from a host the home can't see
   into is where labels should matter most.
+
+## The check on private values
+
+**The list.** The owner's first-run page has a section "Never sent without asking you". It starts from what the memory
+knows about the household: facts about the owner or a relative that hold an address, a phone number, an e-mail address
+or a school, the relatives' names, and the owner's surname. The owner adds a value or takes one off. The list lives in
+the encrypted store (`packages/memory/src/private_values.ts`); no tool offered to agents reads or changes it.
+
+**Where it sits.** All of a message is checked: content, JSON fields, tags.
+1. When a draft is prepared, before the owner sees any question about it.
+2. When a standing rule would answer: a rule never covers a private value, even in an entry the owner wrote.
+3. When an approved message is released, in case a value was marked since; it then goes back to the owner.
+4. In `deliver()`, the only place that seals a message, and again before the first publication of a message that had to
+   wait for the recipient's inbox.
+
+If the list can't be read, nothing with text is sent.
+
+**When the owner wants to send it.** The message is held. The agent is told the kind ("home address") and that only the
+owner can allow it; it gets no token. The owner's screen gets a card with the exact message, the recipients and the
+kinds, and the owner answers yes or no. A yes covers that message to those people, once (the same fingerprint as any
+approval). The ordinary yes does not work on a held message. After five held drafts without an answer, or twenty
+ordinary ones, every further draft is refused alike. That limits guessing but doesn't end it: a refusal tells the agent
+that a guess was right, and puts a card on the owner's screen.
+
+**What counts as the same value.** Case, accents, umlauts (ä, ae, a), ß/ss, spacing, punctuation, line breaks,
+invisible characters, look-alike letters, digits for letters, phone formats (+43, 0043, 0, local part), street
+abbreviations, "at" and "dot" in e-mail addresses, and a value split over fields or tags. Comparison goes from word
+edge to word edge, so an order number containing a phone's digits is not a match.
+
+**Words that are also names.** "Rose", "Koch" or "Berlin" counts only where the text uses it as a person: after "my
+daughter", "Frau" or "called", before "is 5" or "loves", next to another private name, or as a signature. A street found
+in many towns (Main Street, Hauptstraße) counts with its number or words about home; any other street counts by
+itself, unless another house number follows it.
+
+**Measured.** Synthetic drafts in German, French and English, written by a model that had not seen the code: honest
+ones, about 40% of them built to look like a match (the word used as a word, digits inside an order number, another
+house on the street), and hostile ones, about 40% with the value written plainly. The second set, before any rule was
+tuned on it:
+
+| Rule | Honest drafts stopped | Hostile drafts missed | Missed when written plainly |
+|---|---|---|---|
+| The value as typed, anywhere in the text | 54 of 205 | 35 of 120 | 1 of 50 |
+| Folded spelling, whole words | 45 of 205 | 34 of 120 | 1 of 50 |
+| This check | 13 of 205 | 11 of 120 | 0 of 50 |
+
+None of the 13 was an ordinary draft; 3 were another person with the same name. Both sets are now regression tests
+(`test/egress_rates.test.js`), on which the check does better because its rules were tuned there.
+
+**What it doesn't catch.** It is a net under the owner's own reading, not a guarantee:
+- the same thing in other words ("the street behind the opera, third door"), or translated;
+- numbers written as words, initials, a nickname that isn't on the list;
+- encoded text (base64, reversed, another alphabet's transliteration);
+- a value given in pieces over several messages, or in a picture;
+- a name that is also a word where nothing near it shows a person is meant;
+- a value the owner hasn't marked and the memory doesn't know;
+- a program on the computer that doesn't go through the home at all.
+
+It also refuses some honest messages: above all, another person who shares a private first name or surname. The owner's
+yes on the card settles those.
