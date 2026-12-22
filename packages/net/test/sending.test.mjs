@@ -101,6 +101,15 @@ test('one recipient whose lookup fails doesn\'t stop the others, and is tried ag
   await m.retryPending(); assert.equal(out.length, 2); m.pool.close();
 });
 
+test('an owner\'s screen that answers at once, from inside the hook, loses nothing', async () => {
+  let list = []; const { m, out } = mk({ hooks: { privateValues: () => list } }), a = peer(), later = [];
+  m.hooks.onHeld = c => { m.allowPrivate(c.token, true); later.push(m.sendApproved(c.token)); };
+  const { token } = approved(m, a.pk, note(m, 'Zieglergasse 41'));
+  m.inboxOf = async () => { list = [{ kind: 'address', value: 'Zieglergasse 41/7, 1070 Vienna' }]; return ['wss://relay.example']; };
+  await m.sendApproved(token); await Promise.all(later);
+  assert.equal(out.length, 1); m.pool.close();
+});
+
 // ---- stopping, and one folder opened twice ----
 
 test('stop() ends a waiting delivery: nothing is published or written after it, and the next start sends the message', async () => {

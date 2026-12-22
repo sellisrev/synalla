@@ -377,8 +377,8 @@ export class Member {
     try { kinds = this.approvals.privateKinds(rumor); } catch { this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private values could not be read' }); return 'unreadable'; }
     if (kinds.every(k => allowed.includes(k))) return null;
     this.log({ ev: 'send_refused', to, kind: rumor.kind, why: 'private value', kinds });
-    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'stopped'));
     for (const t of to) if (this.st.pending[`${rumor.id}:${t}`]?.unsent) delete this.st.pending[`${rumor.id}:${t}`]; // the card takes their place
+    this.withCards(() => this.approvals.hold(rumor, to, 'A message that was about to leave', kinds, 'stopped'));
     this.save();
     return 'held';
   }
@@ -446,23 +446,28 @@ export class Member {
       keys.push(key); added.push(key);
     }
     giveBack(bad);
-    for (const t of bad) this.fail({ id: rumor.id, to: t, kind: rumor.kind, first: now, attempts: 0 }, 'it could not be sealed for this recipient');
+    const told = bad.map(t => this.fail({ id: rumor.id, to: t, kind: rumor.kind, first: now, attempts: 0 }, 'it could not be sealed for this recipient'));
     try { this.save(); } catch (err) {
       for (const k of added) delete this.st.pending[k];
       giveBack(to);
       throw err;
     }
+    for (const tell of told) tell(); // a hook may call back into this member, so only once the step is complete
     return keys;
   }
 
-  /** A message that will not be tried again. The caller saves. */
-  private fail(p: Pick<Pending, 'id' | 'to' | 'kind' | 'first' | 'attempts'>, why: string) {
+  /** Record a message that will not be tried again. The caller calls the result, which tells the owner, once its own step is complete. */
+  private fail(p: Pick<Pending, 'id' | 'to' | 'kind' | 'first' | 'attempts'>, why: string): () => void {
     this.st.failed[`${p.id}:${p.to}`] = { to: p.to, kind: p.kind, first: p.first, reason: `${why} (${p.attempts} attempts)` };
-    this.tell('cannot_deliver', { to: p.to, kind: p.kind, id: p.id, why, attempts: p.attempts });
+    return () => this.tell('cannot_deliver', { to: p.to, kind: p.kind, id: p.id, why, attempts: p.attempts });
   }
 
-  /** Step 2 above: one try to publish a pending message. True if a relay took it. */
+  /** Step 2 above: one try to publish a pending message. True if a relay took it. If the try fails, the message waits for the next. */
   private async tryOnce(key: string): Promise<boolean> {
+    try { return await this.publishPending(key); } catch (err) { this.log({ ev: 'send_error', id: this.st.pending[key]?.id, err: String(err) }); return false; }
+  }
+
+  private async publishPending(key: string): Promise<boolean> {
     const p = this.st.pending[key];
     if (!p || this.closed) return false;
     p.last = nowSeconds(); p.attempts++;
@@ -511,9 +516,9 @@ export class Member {
     for (const [key, p] of Object.entries(this.st.pending)) {
       if (this.closed) return;
       if (this.st.pending[key] !== p) continue; // acked, taken back, or held with another recipient's copy, meanwhile
-      if (now > p.until) { delete this.st.pending[key]; this.fail(p, 'no ack in window'); continue; }
+      if (now > p.until) { delete this.st.pending[key]; this.fail(p, 'no ack in window')(); continue; }
       if (now - p.last < this.cfg.retrySeconds) continue;
-      try { await this.tryOnce(key); } catch (err) { this.log({ ev: 'retry_error', id: p.id, err: String(err) }); }
+      await this.tryOnce(key);
     }
     if (!this.closed) this.save();
   }
@@ -750,8 +755,7 @@ export class Member {
     if (!keys.length) return null;
     if (rumor.kind === KIND.REQUEST) this.log({ ev: 'ask_sent', id: rumor.id, to: keys.length });
     for (const key of keys) { // if one is held, its card covers the rest, which are then no longer pending
-      if (this.st.pending[key]?.attempts !== 0) continue;
-      try { await this.tryOnce(key); } catch (err) { this.log({ ev: 'send_error', id: rumor.id, err: String(err) }); } // it stays pending
+      if (this.st.pending[key]?.attempts === 0) await this.tryOnce(key);
     }
     return rumor.id;
   }
