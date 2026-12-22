@@ -100,7 +100,8 @@ itself, unless another house number follows it.
 **Measured.** Synthetic drafts in German, French and English, written by a model that had not seen the code: honest
 ones, about 40% of them built to look like a match (the word used as a word, digits inside an order number, another
 house on the street), and hostile ones, about 40% with the value written plainly. The rules were tuned on two such sets, then
-measured once on a third (12 invented people):
+measured once on a third (12 invented people). The rules changed after that measurement (a review, and what this set
+showed), so the last row describes the version before those changes; there is no held-out number for the current one:
 
 | Rule | Honest drafts stopped | Hostile drafts missed | Missed when written plainly |
 |---|---|---|---|

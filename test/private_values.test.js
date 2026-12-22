@@ -143,6 +143,25 @@ test('e-mail: typed with a display name; "underscore" and "à"; without its endi
   has('email', ['lea@x.example'], one('email', 'Lea M <lea@x.example>')); has('email', ['lea underscore morvanec at gmx dot example'], one('email', 'lea_morvanec@gmx.example')); has('email', ['famille point sizerins à example point org'], one('email', 'famille.sizerins@example.org'));
 });
 
+test('second review: surnames that are words, after a first name, a title or an initial; plurals; capitals', () => {
+  has('name', ['Ich bin Anna Müller', 'Bitte an Anna Müller schicken', 'Fam. Müller', 'Hr. Müller', 'Herr T. Müller', 'Klingel: Müller', 'Müllers Haus'], one('name', 'Müller'));
+  has('name', ["I'm Emma Taylor", 'Mrs. E. Taylor', 'The Taylor family'], one('name', 'Taylor')); has('name', ["Her name's April"], one('name', 'April'));
+  has('name', ['the Reuels', 'bei Reuels', 'les Reuels', 'We are a Reuel family'], one('name', 'Reuel')); has('name', ['Leas neues Rad', 'Leas 5. Geburtstag', 'Tutor for LEA wanted', 'LEA needs a bike'], one('name', 'Lea'));
+  has('name', ['Lucas Geburtstag'], one('name', 'Luca')); none(['the NGO', 'an NGO in Vienna'], one('name', 'Ngo')); none(['a pair of jeans', 'New Jeans'], one('name', 'Jean')); none(['Ihr Buch, danke', 'Unser Garten'], [{ kind: 'name', value: 'Buch' }, { kind: 'name', value: 'Garten' }]);
+});
+
+test('second review: the street with its postcode or a time; lines, prices and meeting points on a common street', () => {
+  has('address', ['We live in Zieglergasse 1070 Vienna', 'Zieglergasse 18.30', 'Zieglergasse 24.12. um 15 Uhr', 'Since 2019 Zieglergasse', 'pick up at Zieglergasse 6 tonight'], only('address'));
+  has('address', ['Wir wohnen Lindenweg 5020 Salzburg'], one('address', 'Lindenweg 3, 5020 Salzburg')); has('address', ['8 r. du Vx Puits'], one('address', '8 rue du Vieux Puits, 69005 Lyon'));
+  none(['We are at the library on Main Street', 'I live in Leeds and love Main Street', 'Bus 18 on Main Street', 'Main Street opens at 18'], one('address', '18 Main Street, Springfield')); none(['4 green apples'], one('address', '4 The Green, Leeds'));
+});
+
+test('second review: children and parents of a school; a phone number after a loose digit', () => {
+  has('school', ["Pick her up at St Mary's at 3", "My daughter is at St Mary's"], one('school', "St Mary's Primary School"));
+  has('school', ['Kenyongasse kids need bikes', 'Looking for other Kenyongasse parents', 'Her class 1b in Kenyongasse'], only('school')); none(['The shop is at Kenyongasse 12'], only('school'));
+  has('phone', ['Tel. 2: 4182297', 'Top 7 418 2297'], one('phone', '+43 660 418 2297'));
+});
+
 const pk = getPublicKey(generateSecretKey());
 const rumor = o => makeRumor({ kind: 8446, created_at: 1_800_000_000, tags: [], content: '', ...o }, pk);
 const check = privateCheck({ values: () => V });

@@ -75,6 +75,7 @@ const COMMON = set(`${COUNTED_WORDS}
   faire dire voir venir aller prendre mettre donner parler lire ecrire jean lens gens lois ors art arts
   und oder aber wenn weil dass nicht auch noch schon sehr gut klein kleine kleiner gross grosse grosser lang lange langer kurz dick dunn schnell stark schon jung alt neu neue neuer
   schwarz weiss braun rot grun grau ernst frei froh lieb liebe treu selig heiss kalt warm sauer suss reich arm hart weich leicht schwer hell dunkel fromm klug bunt
+  brucke deich hugel ufer hafen damm wiesen felder jasper pine pines tall cedar cedars maples elm elms orchard ridge
   lowenzahn sonnenblume sonnenschein regenbogen rainbow sunshine sunflower dandelion daycare ladybird caterpillar
 `);
 /** Ordinary words in lower case. With a capital inside a sentence ("I met Grace") such a word is most likely a name. */
@@ -94,19 +95,27 @@ export const ARTICLES = set('a an the this that these those some any every each 
 export const PARTICLES = set('de du des del della di da do dos la le les el al van von vom zu zur zum der den dem ter ten und and et y bin ibn mac mc o d l st sankt jr sr dr mr mrs ms herr frau mme');
 
 /** A word just before a name that says a person follows, whatever the case of the name. */
-export const CALLED = set('called named heisst heissen namens nennt genannt appelle appelles nomme nommee prenomme prenom vorname nachname surname firstname lastname name nom');
+export const CALLED = set('klingel turschild doorbell sonnette called named heisst heissen namens nennt genannt appelle appelles nomme nommee prenomme prenom vorname nachname surname firstname lastname name nom');
 /** A family word or title just before a capitalised name. */
 export const PERSON_BEFORE = set(`daughter son child kid girl boy baby toddler wife husband partner spouse mother father mum mom mama papa dad brother sister twin twins niece nephew
   cousin aunt uncle grandma grandpa granny nan godson goddaughter stepson stepdaughter family familie famille mr mrs ms miss mister dr herr herrn frau mme mlle monsieur madame mademoiselle
   tochter sohn kind madchen bub junge jungster altester mann bruder schwester mutter vater oma opa enkel enkelin neffe nichte tante onkel
   fille fils enfant bebe femme mari frere soeur mere pere grand-mere cousine neveu tante oncle
-  eldest youngest oldest alteste jungste ainee aine cadette cadet`);
+  fam hr fr eldest youngest oldest alteste jungste ainee aine cadette cadet`);
 /** Greetings: a person follows, unless it is a day, a month or a town. */
 export const GREETING = set('hi hello dear hallo liebe lieber bonjour chere cher salut');
 /** A verb or word just after a capitalised name that says it is a person. */
 export const PERSON_AFTER = set(`loves likes wants hates enjoys prefers attends learns learned knows reads speaks thinks plays misses sleeps eats asks told asked
   liebt mag mochte lernt kennt liest spricht denkt spielt besucht freut schlaft isst fragt bekommt schreibt malt singt
   aime adore veut apprend sait lit parle pense joue prefere mange dort ecrit dessine chante family familie famille`);
+/** Common first names: before an everyday word they make it a surname ("Anna Koch"). */
+export const FIRST_NAMES = set(`anna emma lea mia lena laura julia lisa sarah sara marie sophie sofia maria eva clara klara ida ella hannah hanna johanna katharina kathrin katrin petra sabine claudia
+  monika andrea birgit ursula elisabeth eva martina nicole stefanie christina christine karin susanne ulrike barbara elena nina theresa magdalena paula amelie charlotte alice camille chloe manon ines
+  jeanne louise juliette isabelle nathalie catherine sylvie valerie sandrine emily olivia amelia isla sophia jessica jennifer ashley megan kate katie lucy ellen susan linda karen nancy helen
+  jonas lukas lucas felix paul leon elias noah finn ben luis luca david simon tobias thomas michael stefan andreas peter hans klaus wolfgang jurgen christian martin markus alexander daniel
+  sebastian matthias philipp fabian jan tim tom sam georg josef franz johann karl anton jakob max moritz oskar emil theo hugo louis arthur jules gabriel raphael nathan antoine nicolas julien
+  pierre jacques michel philippe francois alain laurent olivier vincent james john robert william george henry jack oliver harry charlie joseph edward richard charles matthew andrew joshua
+  ryan kevin brian eric steven kenneth patrick sean liam adam alex chris nick serge`);
 /** Verbs that also follow a thing, a month or a city; they show a person only after a word that is none of those. */
 export const PERSON_AFTER_LOOSE = set(`starts started goes went says said turned comes came gets
   geht ging sagt kommt kam beginnt fangt va dit entre rentre commence vient`);
@@ -135,13 +144,14 @@ export const COMMON_STREETS = set(`main high church park station school mill mar
 export const UNIT_WORDS = set('flat app bte boite room apt apartment unit suite floor fl top stiege stock tur door haus house block building bldg appartement appt etage esc bat batiment porte c co bis nr no number nummer hausnummer num numero wohnung');
 /** Words inside a street name and their short forms. */
 export const INNER_FORMS: readonly (readonly string[])[] = [
+  ['vieux', 'vx'], ['vieille', 'vlle'], ['grand', 'gd'], ['grande', 'gde'], ['petit', 'pt'],
   ['saint', 'st'], ['sainte', 'ste'], ['sankt', 'st'], ['general', 'gal', 'gen'], ['doctor', 'dr'], ['docteur', 'dr'], ['doktor', 'dr'], ['marechal', 'mal'], ['president', 'pdt', 'pres'],
   ['professor', 'prof'], ['professeur', 'pr'], ['north', 'n'], ['south', 's'], ['east', 'e'], ['west', 'w'], ['faubourg', 'fbg', 'fg'], ['mount', 'mt'], ['fort', 'ft'],
 ];
 /** Titles and compass points people leave out. */
 export const INNER_OPTIONAL = set('general gal dr doctor docteur doktor prof professor n s e w north south east west');
 /** After a number, these say it counts or dates something, so it is no house number. */
-export const COUNTED_AFTER = set(`uhr h am pm heures heure hrs hours hour minutes minute minuten min mins sec seconds days day tage tag jours weeks woche wochen semaines months monate mois years jahre ans
+export const COUNTED_AFTER = set(`tonight today tomorrow heute morgen uhr h am pm heures heure hrs hours hour minutes minute minuten min mins sec seconds days day tage tag jours weeks woche wochen semaines months monate mois years jahre ans
   euro euros eur usd chf gbp dollars pounds pfund franken km m meter metres meters metre miles mile kg people personen personnes kids kinder enfants places platze times mal fois percent prozent
   january february march april may june july august september october november december januar janner februar marz mai juni juli oktober dezember
   janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre jan feb mar apr jun jul aug sep sept oct okt nov dec dez`);
@@ -151,11 +161,13 @@ export const FLOOR_AFTER = set('floor stock og etage stiege top tur st nd rd th 
 export const NUMBER_WORDS = set('nr no number nummer hausnummer num numero n');
 
 /** Words about a school that do not say which one. */
-export const SCHOOL_WORDS = set(`ec elem volksschule vs schule schulen volkssch grundsch gs ec school schools primary elementary junior senior high scoil secondary middle grundschule gymnasium kindergarten kita krippe hort mittelschule hauptschule
+export const SCHOOL_WORDS = set(`communale communal municipale ec elem volksschule vs schule schulen volkssch grundsch gs ec school schools primary elementary junior senior high scoil secondary middle grundschule gymnasium kindergarten kita krippe hort mittelschule hauptschule
   realschule gesamtschule oberschule nms ms ahs hak htl bg brg ecole maternelle elementaire primaire college lycee creche nursery preschool playschool academy national infant infants boys girls
   creche campus klasse class grade montessori waldorf steiner international bilingual bilingue community catholic public private privat private prive privee university universitat universite uni hochschule fakultat faculte campus swimming music musikschule`);
 /** What a child does with a school: "starts at", "geht in die", "entre à". */
 export const ATTENDS = set('starts start starting goes go going attends attend attending enrolled joins joining geht gehen besucht besuchen kommt startet beginnt eingeschult va vont entre entrent inscrit inscrite scolarise pickup pick picking drop dropping dropped abholen bringen rentree pupil student eleve');
+/** Said beside a school's name: "Kenyongasse parents", "class 1b in ...". */
+export const SCHOOL_LIFE = set('class klasse classe year grade teacher lehrerin lehrer maitresse maitre kids parents eltern pta kiga children kinder pupils schuler eleves pickup abholung sortie');
 export const SAINT = set('st saint sainte ste sankt');
 /** People schools are named after everywhere: such a name needs the school beside it. */
 export const FIGURES = set('victor hugo jules ferry jean jaures louis pasteur goethe schiller kennedy lincoln einstein marie pierre curie moliere mozart beethoven washington jefferson roosevelt sacre coeur sacred heart joseph marie mary josef johannes martin luther king anne frank saint exupery');
