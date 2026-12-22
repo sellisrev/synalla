@@ -27,6 +27,9 @@ const TOKEN = /^[0-9a-f]{16}$/;
 
 const RUMOR_KEYS = 'content,created_at,id,kind,pubkey,tags';
 
+/** A list whose JSON is its elements: no holes, nothing attached, no toJSON of its own that would write something else. */
+const isPlainList = (a: unknown): a is unknown[] => Array.isArray(a) && !('toJSON' in a) && Object.keys(a).length === a.length;
+
 /**
  * True only for a bare unsigned rumor: exactly id, pubkey, created_at, kind, tags, content, well typed, with the id
  * matching. The fingerprint covers only these fields, so anything else (a sig, an extra property) would travel sealed
@@ -38,7 +41,7 @@ export function isBareRumor(r: unknown): r is Rumor {
   if (Object.keys(x).sort().join(',') !== RUMOR_KEYS) return false;
   if (typeof x['pubkey'] !== 'string' || !HEX64.test(x['pubkey']) || typeof x['content'] !== 'string') return false;
   if (!Number.isInteger(x['created_at']) || !Number.isInteger(x['kind'])) return false;
-  if (!Array.isArray(x['tags']) || !x['tags'].every(t => Array.isArray(t) && t.every(v => typeof v === 'string'))) return false;
+  if (!isPlainList(x['tags']) || !x['tags'].every(t => isPlainList(t) && t.every(v => typeof v === 'string'))) return false;
   try { return x['id'] === eventId(x as unknown as Rumor); } catch { return false; }
 }
 
@@ -94,8 +97,8 @@ export const MAX_HELD = 5;
 export const MAX_OPEN = 20;
 /** Held answers of standing rules: at most this many to one person, and in all. */
 const MAX_HELD_RULE = { each: 3, all: 15 };
-/** Longer messages are not taken: relays refuse them, and checking them would stall the home. */
-const MAX_CHARS = 65536;
+/** The longest message (its JSON) that can be sealed and wrapped: both layers must fit NIP-44's 65,535 bytes (seal.ts). */
+const MAX_BYTES = 40960;
 
 /** A draft was not put to the owner because of a private value. Safe to show to the agent: kinds only, no token. */
 export class PrivateValueRefused extends Error {
@@ -107,6 +110,7 @@ export class PrivateValueRefused extends Error {
   }
 }
 
+/** The home's own frozen copy. Check the copy, then use the copy: what the caller does to the original later has no effect. */
 function copyRumor(r: Rumor): Rumor {
   return Object.freeze({ ...r, tags: Object.freeze(r.tags.map(t => Object.freeze([...t]))) as unknown as string[][] }) as Rumor;
 }
@@ -132,11 +136,13 @@ export class Approvals {
   private now: () => number;
   private ttl: number;
   private check: PrivateCheck;
+  /** Saved approvals that could not be read and were left out. */
+  readonly unreadable: number = 0;
 
   /** ttl: seconds an open question waits for the owner before it counts as no (default 24 h). */
   constructor({ now = () => Math.floor(Date.now() / 1000), ttl = 86400, saved, check = () => [] }: { now?: () => number; ttl?: number; saved?: Approval[]; check?: PrivateCheck } = {}) {
     this.now = now; this.ttl = ttl; this.check = check;
-    for (const a of saved ?? []) this.items.set(a.token, copyApproval(a));
+    for (const a of saved ?? []) try { this.items.set(a.token, copyApproval(a)); } catch { this.unreadable++; }
   }
 
   /** The kinds of private value in a message; throws PrivateCheckUnavailable when the owner's list can't be read. */
@@ -147,10 +153,10 @@ export class Approvals {
    * instead and PrivateValueRefused is thrown. Once MAX_HELD held drafts or MAX_OPEN others wait, every draft is refused
    * alike. That bounds how many guesses an agent can try unseen; a refusal still tells it that a guess was right.
    */
-  ask(rumor: Rumor, to: string | readonly string[], summary: string): string {
-    if (!isBareRumor(rumor)) throw new TypeError('only a bare rumor whose id matches its fields can be approved');
-    const list = recipientList(to);
-    if (JSON.stringify([rumor.content, rumor.tags]).length > MAX_CHARS) throw new TypeError('the message is too long');
+  ask(given: Rumor, to: string | readonly string[], summary: string): string {
+    if (!isBareRumor(given)) throw new TypeError('only a bare rumor whose id matches its fields can be approved');
+    const rumor = copyRumor(given), list = recipientList(to);
+    if (Buffer.byteLength(JSON.stringify(rumor)) > MAX_BYTES) throw new TypeError('the message is too long');
     if (this.waiting('draft').length >= MAX_HELD || this.open() >= MAX_OPEN) throw new PrivateValueRefused([]);
     const kinds = this.privateKinds(rumor);
     if (kinds.length) { this.hold(rumor, list, summary, kinds, 'draft'); throw new PrivateValueRefused(kinds); }
