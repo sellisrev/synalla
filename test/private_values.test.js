@@ -183,8 +183,8 @@ test('the owner\'s first name stays private where a relative has it too, on a li
 });
 
 test('a word of a school\'s name counts only beside a word about school; its whole name and two distinctive words count alone', () => {
-  has('school', ['Volksschule Rosenhügel', 'VS Rosenhügel', 'Schulhaus Rosenhügel', 'Elternabend Rosenhügel', 'Das Schulfest im Rosenhügel ist am Freitag', 'Mein Sohn geht in den Rosenhügel', 'Rosenhügel', 'Rosenhügel, 2. Klasse'], one('school', 'Volksschule Rosenhügel'));
-  none(['Im Rosenhügel-Studio gibt es eine Führung', 'Die Straßenbahn fährt bis Rosenhügel', 'Rosenhügel ist im Herbst schön', 'Der Rosenhügel schuldet uns nichts'], one('school', 'Volksschule Rosenhügel'));
+  has('school', ['Volksschule Rosenhügel', 'VS Rosenhügel', 'Schulhaus Rosenhügel', 'Elternabend Rosenhügel', 'Das Schulfest im Rosenhügel ist am Freitag', 'Mein Sohn geht in den Rosenhügel', 'Rosenhügel', 'Rosenhügel, 2. Klasse', 'Unser Bub ist im Rosenhügel in der 2b', 'Unsere Kleine ist im Rosenhügel', 'V.S. Rosenhügel', 'Die Direktorin vom Rosenhügel hat zugesagt'], one('school', 'Volksschule Rosenhügel'));
+  none(['Im Rosenhügel-Studio gibt es eine Führung', 'Die Straßenbahn fährt bis Rosenhügel', 'Rosenhügel ist im Herbst schön', 'Der Rosenhügel schuldet uns nichts', 'Meine Tochter wohnt am Rosenhügel'], one('school', 'Volksschule Rosenhügel'));
   has('school', ['Der Umzug vom Schulhaus Goldbach startet um 18 Uhr', 'Primarschule Goldbach', 'Goldbach Primar', 'im Schulhaus Goldbach'], one('school', 'Primarschule Goldbach')); none(['Goldbach ist ein Ort bei Küsnacht'], one('school', 'Primarschule Goldbach'));
   has('school', ['Pick-up from Kelvin Academy', 'Kelvin school run', 'The Kelvin PTA meets on Monday'], one('school', 'Kelvin Academy')); none(["The lecture's in the Kelvin Building, room 416", 'A permit for Kelvin Gardens'], one('school', 'Kelvin Academy'));
   none(['Johannes Kepler hat in Linz unterrichtet'], one('school', 'Johannes-Kepler-Gymnasium')); has('school', ['Kepler-Gymnasium', 'am Kepler Gymnasium'], one('school', 'Johannes-Kepler-Gymnasium'));

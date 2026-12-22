@@ -590,7 +590,7 @@ function schoolMatcher(value: string): Matcher {
   // one distinctive word of a longer name, next to a word for school ("Regenbogen Grundsch.", "école Jaurès")
   const single = named.length > 1 ? named.filter(w => w.length >= 4 && (own.includes(w) || FIGURES.has(collapse(w)))).map(w => phrase([w])) : [];
   if (UNSPACED.test(value)) { const v = words(value).join(''); return ts => ts.map(t => t.raw).join('').includes(v); }
-  const attends = (ts: readonly Token[], i: number): boolean => ts.slice(Math.max(0, i - 5), i).some(t => ATTENDS.has(t.word)) || /\b(?:she|he|sie|er|elle|il|daughter|son|tochter|sohn|fille|fils|child|kind)(?: s| is| ist| est)(?: \w+)?(?: at| in| an| a| der)+(?: st)?$/.test(ts.slice(Math.max(0, i - 6), i).map(t => t.word).join(' '));
+  const attends = (ts: readonly Token[], i: number): boolean => ts.slice(Math.max(0, i - 5), i).some(t => ATTENDS.has(t.word)) || /\b(?:she|he|sie|er|elle|il|daughter|son|girl|boy|twins|two|tochter|sohn|kind|kleine|kleiner|bub|madel|zwillinge|fille|fils|child|petite?|grande?)(?: s| is| are| ist| sind| est| sont| lernt| learns| finishes| loves it| wechselt(?: \w+){0,2})(?: \w+)?(?: at| in| im| am| an| a| au| aux| der| den| the)+(?: st)?$/.test(ts.slice(Math.max(0, i - 6), i).map(t => t.word).join(' '));
   /** "école élém. des Glycines", "Village school": nothing but a small word between. */
   const beside = (ts: readonly Token[], i: number, end: number): boolean => {
     let k = i - 1;
@@ -601,9 +601,13 @@ function schoolMatcher(value: string): Matcher {
   /** A word that is only about school ("Elternabend", "cantine", "homework") in the same sentence. */
   const talk = (ts: readonly Token[], i: number, end: number): boolean => {
     const about = (k: number, t = ts[k] as Token) => SCHOOL_TALK.has(t.word) || (/^c[em]$/.test(t.raw) && ts[k + 1]?.sep === '' && /^[12]$/.test((ts[k + 1] as Token).raw)) || // "CE1"
-       (/^schul|schulen?$|^eltern|^klassen/.test(t.word) && !/^schul(?:d|ter|z)/.test(t.word));
-    for (let k = i - 1; k >= 0 && k > i - 13 && !/[.!?\n]\s/.test((ts[k + 1] as Token).sep); k--) if (about(k)) return true;
-    for (let k = end; k < ts.length && k < end + 12 && !/[.!?\n]\s/.test((ts[k] as Token).sep); k++) if (about(k)) return true;
+      (/^[1-9]$/.test(t.raw) && ts[k + 1]?.sep === '' && /^[a-e]$/.test((ts[k + 1] as Token).raw) && /^(?:der|die|class|klasse)$/.test(ts[k - 1]?.word ?? '')) || // "in der 2b"
+      (t.word === 'section' && /^(?:petite|moyenne|grande)$/.test(ts[k - 1]?.word ?? '')) ||
+      (t.raw === 's' && ts[k - 1]?.raw === 'v' && t.sep === '.') || // "V.S."
+      (/^schul|schulen?$|^eltern|^klassen/.test(t.word) && !/^schul(?:d|ter|z)/.test(t.word));
+    const ends = (k: number) => /[.!?\n]\s/.test((ts[k] as Token).sep) && (ts[k - 1] as Token).raw.length > 1; // not after "V.S." or "2."
+    for (let k = i - 1; k >= 0 && k > i - 13 && !ends(k + 1); k--) if (about(k)) return true;
+    for (let k = end; k < ts.length && k < end + 12 && !ends(k); k++) if (about(k)) return true;
     return false;
   };
   return (ts, il) => {

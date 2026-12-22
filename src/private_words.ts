@@ -172,7 +172,7 @@ export const SCHOOL_WORDS = set(`communale communal municipale ec elem volksschu
 /** What a child does with a school: "starts at", "geht in die", "entre à". */
 export const ATTENDS = set('starts start starting goes go going attends attend attending enrolled joins joining geht gehen besucht besuchen kommt startet beginnt eingeschult va vont entre entrent inscrit inscrite scolarise pickup pick picking drop dropping dropped abholen bringen rentree pupil student eleve');
 /** Said beside a school's name: "Kenyongasse parents", "class 1b in ...". */
-export const SCHOOL_LIFE = set('class klasse classe year grade teacher lehrerin lehrer maitresse maitre kids parents eltern pta kiga children kinder pupils schuler eleves pickup abholung sortie');
+export const SCHOOL_LIFE = set('class klasse classe year grade teacher lehrerin lehrer maitresse maitre kids parents eltern pta kiga children enfants kinder mums dads mamas papas pupils schuler eleves pickup abholung sortie');
 export const SAINT = set('st saint sainte ste sankt');
 /** Beside a saint's name, these say that no school is meant. */
 export const CHURCH = set('church kirche pfarrkirche pfarre pfarrei kapelle eglise chapelle paroisse parish chapel cathedral hospital hopital krankenhaus spital clinic klinik');
@@ -188,7 +188,7 @@ export const schoolGeneric = (w: string): boolean => SCHOOL_WORDS.has(w) || SCHO
 export const SCHOOL_TALK = set(`school schools schoolrun headteacher headmaster headmistress teacher teachers homework pta playground classroom classmates classmate schoolmates pupil pupils nursery kindergarten uniform assembly
   volksschule grundschule mittelschule primarschule gymnasium kindergarten kita krippe hort schule hausaufgaben hausubung unterricht lehrer lehrerin lehrerinnen mitschuler mitschulerin schuler schulerin schulerinnen pausenhof pausenplatz
   laternenfest laternenumzug raabeliechtliumzug rabeliechtliumzug sankt-martinsumzug zeugnis erstklassler erstklasslerin elternabend klasse
-  ecole ecoles college lycee maternelle creche cantine cartable kermesse maitresse maitre eleve eleves instituteur institutrice professeur classe classes cp recre recreation directrice rentree devoirs garderie periscolaire`);
+  ecole ecoles college lycee maternelle creche cantine cartable kermesse maitresse maitre eleve eleves instituteur institutrice professeur classe classes cp recre recreation directrice directeur direktorin direktor nachmittagsbetreuung eingeschrieben rentree devoirs garderie periscolaire`);
 
 /** Before or after a name, not part of it. */
 export const TITLES = set('dr mag prof dipl ing mba msc bsc phd ma ba md jr sr');
