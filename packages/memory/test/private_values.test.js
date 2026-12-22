@@ -29,7 +29,7 @@ const store = (path = ':memory:', key = new Uint8Array(randomBytes(32)), facts =
   return s;
 };
 const show = l => l.map(v => `${v.kind}: ${v.value}`).sort();
-const KNOWN = ['address: Zieglergasse 41/7, 1070 Vienna', 'email: morvanec.home@example.net', 'name: Léa', 'name: Morvanec', 'name: Reuel', 'name: Tomas', 'phone: +43 660 418 2297', 'school: Volksschule Kenyongasse'];
+const KNOWN = ['address: Zieglergasse 41/7, 1070 Vienna', 'email: morvanec.home@example.net', 'name: Anna Morvanec', 'name: Léa', 'name: Reuel', 'name: Tomas', 'phone: +43 660 418 2297', 'school: Volksschule Kenyongasse'];
 
 test('by default the list holds what the memory knows about the owner\'s household, not other people\'s details', () => {
   const s = store();
@@ -37,9 +37,36 @@ test('by default the list holds what the memory knows about the owner\'s househo
   assert.deepEqual(show(privateValues(s, 'Anna Morvanec')), KNOWN); s.close();
 });
 
-test('the owner\'s own first name is not on the list by default (they sign with it); their surname is, before any fact is known', () => {
-  assert.deepEqual(show(knownPrivate([], 'Anna Morvanec')), ['name: Morvanec']);
+test('the owner\'s full name is on the list, marked as theirs, before any fact is known; a first name alone is not', () => {
+  assert.deepEqual(knownPrivate([], 'Anna Morvanec'), [{ kind: 'name', value: 'Anna Morvanec', owner: true }]);
   assert.deepEqual(show(knownPrivate([], 'anna')), []); assert.deepEqual(show(knownPrivate([], '')), []);
+  const s = store(), l = privateValues(s, 'Anna Morvanec'); s.close();
+  assert.deepEqual(l.filter(v => v.owner).map(v => v.value), ['Anna Morvanec']);
+  assert.deepEqual(findPrivate('Liebe Grüße, Anna', l), []); assert.deepEqual(findPrivate('Liebe Grüße, Anna Morvanec', l), ['name']); assert.deepEqual(findPrivate('Léa hat Fieber. Anna', l), ['name']);
+});
+
+test('choices saved before names were marked keep their meaning', () => {
+  const s = store(); const mine = () => privateList(s, 'Anna Morvanec').filter(v => /morvanec$/i.test(v.value) && v.kind === 'name');
+  s.setPrivateChoices({ added: [], off: [{ kind: 'name', value: 'Morvanec' }] });
+  assert.deepEqual(mine().map(v => [v.value, v.on]), [['Anna Morvanec', false]], 'the surname taken off stays off');
+  setPrivate(s, 'name', 'Anna Morvanec', true); assert.ok(mine().every(v => v.on)); 
+  s.setPrivateChoices({ added: [{ kind: 'name', value: 'anna morvanec' }, { kind: 'name', value: 'Morvanec' }, { kind: 'name', value: 'Tom Reuel' }], off: [] });
+  assert.deepEqual(mine().map(v => [v.value, v.owner]), [['anna morvanec', true], ['Morvanec', undefined]], 'the owner\'s own full name, added by hand, is theirs');
+  assert.ok(!privateList(s, 'Anna Morvanec').find(v => v.value === 'Tom Reuel').owner); s.close();
+});
+
+test('the owner says which name is their own, or that their first name is private too', () => {
+  const s = store(), get = v => privateValues(s, 'Anna Morvanec').find(x => x.value === v);
+  assert.equal(setPrivate(s, 'name', 'Anna Quillfeather', true, true), null); assert.equal(get('Anna Quillfeather').owner, true);
+  assert.equal(setPrivate(s, 'name', 'Anna Morvanec', true, false), null); assert.ok(!get('Anna Morvanec').owner);
+  assert.deepEqual(findPrivate('LG Anna', [get('Anna Morvanec')]), ['name']);
+  assert.equal(setPrivate(s, 'name', 'Anna Morvanec', true, true), null); assert.equal(get('Anna Morvanec').owner, true);
+  assert.equal(typeof setPrivate(s, 'name', 'Anna', true, true), 'string', 'a first name alone would hold nothing'); assert.equal(typeof setPrivate(s, 'school', 'VS Kenyongasse', true, true), 'string');
+  assert.equal(setPrivate(s, 'name', 'Anna Quillfeather', false), null); assert.equal(get('Anna Quillfeather'), undefined); s.close();
+});
+
+test('a relative who has the owner\'s middle name is on the list', () => {
+  assert.deepEqual(show(knownPrivate([{ subject: 'Anna Léa Morvanec', predicate: 'daughter', object: 'Léa' }], 'Anna Léa Morvanec')), ['name: Anna Léa Morvanec', 'name: Léa']);
 });
 
 test('facts that were only considered give no value; a value replaced since stays private until the owner takes it off', () => {
@@ -79,8 +106,8 @@ test('other sentences under the same headings give no value', () => {
     assert.deepEqual(show(knownPrivate([{ subject: 'Anna', predicate: p, object: o }], 'Anna')), [], `${p}: ${o}`);
 });
 
-test('the owner\'s surname is found with titles, suffixes and the surname first', () => {
-  for (const [o, v] of [['Dr Anna Morvanec PhD', 'Morvanec'], ['Morvanec, Anna', 'Morvanec'], ['Anna van der Berg', 'Berg'], ['Anna Morvanec Jr', 'Morvanec'], ['Anna Morvanec MBA', 'Morvanec'], ['Anna Morvanec - Synalla', 'Morvanec'], ['Anna Morvanec and Tom Reuel', 'Morvanec']]) assert.deepEqual(knownPrivate([], o), [{ kind: 'name', value: v }]);
+test('the owner\'s name is found with titles, suffixes and the surname first', () => {
+  for (const [o, v] of [['Dr Anna Morvanec PhD', 'Anna Morvanec'], ['Morvanec, Anna', 'Anna Morvanec'], ['Anna van der Berg', 'Anna van der Berg'], ['Anna Morvanec Jr', 'Anna Morvanec'], ['Anna Morvanec MBA', 'Anna Morvanec'], ['Anna Morvanec - Synalla', 'Anna Morvanec'], ['Anna Morvanec and Tom Reuel', 'Anna Morvanec']]) assert.deepEqual(knownPrivate([], o), [{ kind: 'name', value: v, owner: true }]);
   for (const o of ['Anna M.', 'Anna (Mum)', 'Anna at home']) assert.deepEqual(knownPrivate([], o), []);
 });
 
@@ -111,7 +138,7 @@ test('the kinds are the same as in the outgoing check, and every value on the li
 test('the page shows the list, adds, takes off and puts back; without a list there is no section', async () => {
   const s = store(); let owner = 'Anna Morvanec';
   const base = { owner: () => owner, setOwner() {}, progress: () => ({ read: 1, total: 1, reading: false, secsPerRecord: null }), lines: () => [], change: () => true, recoveryCode: () => null, recoverySaved() {} };
-  const p = await startProfilePage({ ...base, privates: { list: () => privateList(s, owner), set: (k, v, on) => setPrivate(s, k, v, on) } });
+  const p = await startProfilePage({ ...base, privates: { list: () => privateList(s, owner), set: (k, v, on, own) => setPrivate(s, k, v, on, own) } });
   const get = async u => (await fetch(u)).text();
   const post = body => fetch(p.url + '/private', { method: 'POST', redirect: 'manual', headers: { origin: new URL(p.url).origin }, body: new URLSearchParams(body) });
   try {
@@ -122,6 +149,12 @@ test('the page shows the list, adds, takes off and puts back; without a list the
     await post({ kind: 'name', value: 'Léa', on: '0' });
     assert.ok(!privateValues(s, owner).some(v => v.value === 'Léa'));
     assert.match(await get(p.url), /Léa[\s\S]{0,400}Keep private/);
+    assert.match(html, /Anna Morvanec <span class="tag">Your own name/); assert.match(html, /My own name/);
+    await post({ kind: 'own_name', value: 'Anna Quillfeather', on: '1' });
+    assert.equal(privateValues(s, owner).find(v => v.value === 'Anna Quillfeather')?.owner, true);
+    await post({ kind: 'name', value: 'Anna Quillfeather', on: '1', own: '0' }); assert.ok(!privateValues(s, owner).find(v => v.value === 'Anna Quillfeather')?.owner);
+    await post({ kind: 'name', value: 'Anna Quillfeather', on: '1', own: '1' }); assert.equal(privateValues(s, owner).find(v => v.value === 'Anna Quillfeather')?.owner, true);
+    await post({ kind: 'own_name', value: 'Anna', on: '1' }); assert.match(await get(p.url), /first name and your surname/);
     await post({ kind: 'phone', value: '12', on: '1' });
     assert.match(await get(p.url), /at least 5 digits/);
     assert.equal((await fetch(p.url + '/private', { method: 'POST', headers: { origin: 'https://evil.example' }, body: new URLSearchParams({ kind: 'name', value: 'Morvanec', on: '0' }) })).status, 404);

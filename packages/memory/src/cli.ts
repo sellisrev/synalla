@@ -708,7 +708,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
           change: (lid, ch) => store.changeProfileLine(lid, ch, env.now()),
           recoveryCode: () => (c.recoverySavedAt || !backupKey ? null : toRecoveryCode(backupKey)),
           recoverySaved: () => { c.recoverySavedAt = env.now().toISOString(); save(env, c); },
-          privates: { list: () => privateList(store, c.owner ?? ''), set: (kind, value, on) => setPrivate(store, kind, value, on) },
+          privates: { list: () => privateList(store, c.owner ?? ''), set: (kind, value, on, own) => setPrivate(store, kind, value, on, own) },
           access: {
             agents: () => agentsForPage(env.home, c).map(id => ({ id, name: AGENT_NAMES[id] ?? id, access: accessOf(c, id) })),
             set: (id, a) => { c.agentAccess = { ...(c.agentAccess ?? {}), [id]: a }; save(env, c); },

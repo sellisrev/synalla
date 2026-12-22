@@ -11,7 +11,9 @@
 // written ä/ae/a, sharp s, look-alike letters from Cyrillic and Greek, any script's digits. Then words and numbers are
 // compared from edge to edge, however they are spaced or punctuated, so "Ziegler-\ngasse 41" is found and an order
 // number that merely contains the phone's digits is not. A name that is also a word or a city (Rose, Berlin) counts
-// only where the text uses it as a person; a street name found in many towns only with its number or words about home.
+// only where the text uses it as a person; a street name found in many towns only with its number or words about home;
+// one word of a school's name only near a word about school. The owner's own first name may be sent, since they sign
+// with it; with the surname beside it, it is held.
 //
 // Not caught: a paraphrase, a translation, digits written as words, initials, a value encoded (base64, reversed) or
 // given piece by piece over several messages. docs/trust-labels.md lists the limits and the measured rates.
@@ -19,12 +21,16 @@
 import { cleanText } from './parcel.ts';
 import type { Rumor } from './seal.ts';
 import { ADDRESSED, AFTER_PICKUP, ARTICLES, ATTENDS, CALLED, COMMON_STREETS, COUNTED_AFTER, FIGURES, FIRST_NAMES, FLOOR_AFTER, GREETING, INDEFINITE, INNER_FORMS, INNER_OPTIONAL, FIXED, MONTHS, NAME_WITH_S, NOUNS, NUMBER_WORDS, OWNED, PARTICLES,
+  ACTIONS, AFTER_A, AFTER_NEED, BEFORE_VERB, CHURCH, GIVEN_WORDS, IDEAS, PERSON_IS, PERSON_SIGNS, PERSON_SIGNS_LOOSE, PERSON_VERBS, PRONOUNS, SCHOOL_TALK, TITLES, VERBS, VERBS_BE, VERBS_HAVE, VERBS_NEED,
   PERSON_AFTER, PERSON_AFTER_LOOSE, PERSON_BEFORE, SAINT, SCHOOL_LIFE, SCHOOL_WORDS, SIGN_OFF, STREET_TYPES, UNIT_WORDS, YEARS, collapse, isCommon, schoolGeneric } from './private_words.ts';
 
 export const PRIVATE_KINDS = ['address', 'phone', 'email', 'name', 'school'] as const;
 export type PrivateKind = (typeof PRIVATE_KINDS)[number];
-/** A value the owner marked private, as the owner wrote it. */
-export interface PrivateValue { kind: PrivateKind; value: string }
+/**
+ * A value the owner marked private, as the owner wrote it. `owner` marks the owner's own full name: it and the surname
+ * are held, the first name alone may be sent. Without the mark every word of a name is held.
+ */
+export interface PrivateValue { kind: PrivateKind; value: string; owner?: boolean }
 /** What a check can find: the owner's kinds, plus values recognised by their shape alone (passwords, IBANs...). */
 export type FoundKind = PrivateKind | 'secret' | 'id-number';
 
@@ -179,25 +185,52 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 const near = (sep: string): boolean => sep.length <= 3 && !/[.!?;:\n]/.test(sep);
 const GERMAN = new Set(['und', 'ist', 'nicht', 'wir', 'ich', 'mit', 'fur', 'auf', 'eine', 'einen', 'zum', 'zur', 'bitte', 'sie', 'der', 'das', 'den', 'dem', 'ihr', 'ihre', 'uns', 'unser', 'unsere', 'hat', 'wird', 'im', 'vom', 'beim', 'heisst', 'keine']);
 
-interface NamePart { p: Phrase; s: Phrase; common: boolean }
+const german = (ts: readonly Token[]): boolean => ts.some(t => GERMAN.has(t.word));
+
+/** `given`: a first name, as far as the list shows. */
+interface NamePart { p: Phrase; s: Phrase; common: boolean; given: boolean }
+
+/** The words of the owner's own name that may be sent alone: first names, never the surname. None if there is no surname. */
+function mayStandAlone(real: readonly string[]): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (real.length > 1) for (const [k, w] of real.entries()) if (k === 0 || (k < real.length - 1 && FIRST_NAMES.has(w))) out.add(w); else break;
+  if (real.length > 1) out.delete(real[real.length - 1] as string);
+  return out;
+}
 
 /** Names: each word of a name counts by itself. */
-function nameMatcher(values: readonly string[]): Matcher | null {
+function nameMatcher(values: readonly Pick<PrivateValue, 'value' | 'owner'>[]): Matcher | null {
   const parts = new Map<string, NamePart>(), full: Phrase[] = [], anywhere: string[] = [], pairs = new Set<string>();
-  for (const v of values) {
+  // The owner's first names: held only beside another name on the list. With an initial ("R. Winter")
+  // a surname that is also a word counts.
+  const free = new Set<string>(), initials = new Set<string>(), surnames = new Set<string>();
+  for (const { value, owner } of values) {
+    const [last0, first0] = value.split(','), v = owner && first0?.trim() ? `${first0} ${last0}` : value; // "Winter, Rosa"
     if (UNSPACED.test(v)) { anywhere.push(words(v).join('')); continue; }
     // "O'Brien" and "Anne-Sophie" are one word, which the text may write apart
     const split = plain(v).split(/[^\p{L}\d'’`-]+/u).map(w => w.split(/['’`-]+/).flatMap(x => words(x).join('')).filter(Boolean)).filter(w => w.length > 0);
-    const joined = split.map(w => w.join('')), real = split.filter((_, k) => !PARTICLES.has(collapse(joined[k] as string)) && (joined[k] as string).length > 1);
+    const joined = split.map(w => w.join('')), real = split.filter((_, k) => !PARTICLES.has(collapse(joined[k] as string)) && (joined[k] as string).length > 1 && !(owner && TITLES.has(joined[k] as string)));
     if (split.length > 1) full.push(phrase(split.flat()));
-    for (const w of real.length ? real : split) { const p = phrase(w); parts.set(p.text, { p, s: { text: p.text + 's', cuts: p.cuts }, common: isCommon(p.text) || p.text.length <= 2 }); }
+    const van = joined.indexOf('van'); // "Familie van der Berg", where "der Berg" alone is a mountain
+    if (van > 0) full.push(phrase(split.slice(van).flat()));
+    const alone = owner ? mayStandAlone(real.map(w => collapse(w.join('')))) : new Set<string>();
+    for (const [k, w] of (real.length ? real : split).entries()) {
+      const p = phrase(w);
+      if (alone.has(p.text)) { free.add(p.text); initials.add(p.text[0] as string); continue; }
+      const given = parts.get(p.text)?.given || (real.length > 1 ? k === 0 && !owner : GIVEN_WORDS.has(p.text) || FIRST_NAMES.has(p.text));
+      parts.set(p.text, { p, s: { text: p.text + 's', cuts: p.cuts }, common: isCommon(p.text) || p.text.length <= 2, given });
+      if (alone.size) surnames.add(p.text);
+    }
     const [first, last] = [real[0]?.join(''), real[real.length - 1]?.join('')];
     if (first && last && first !== last) pairs.add(`${collapse(last)} ${collapse(first)}`);
   }
   if (!parts.size && !anywhere.length) return null;
+  for (const w of parts.keys()) free.delete(w); // a relative with the owner's first name keeps it private
+  const listed = (w: string): boolean => parts.has(w) || free.has(w);
   const all = [...parts.keys()], glued = new Set<string>(), gluedIL = new Set<string>();
   for (const a of all) {
     for (const b of all) if (a !== b && a.length + b.length >= 6) glued.add(a + b);
+    for (const b of free) if (a.length + b.length >= 6) { glued.add(a + b); glued.add(b + a); }
     for (const f of ['familie', 'family', 'famille', 'team']) { glued.add(f + a); glued.add(a + f); }
   }
   for (const g of glued) gluedIL.add(oneIL(g));
@@ -213,9 +246,10 @@ function nameMatcher(values: readonly string[]): Matcher | null {
     const capital = t.capital || !cased;
     if (!capital) return false;
     const p1 = ts[i - 1];
+    if (p1?.capital && p1.raw.length === 1 && t.capital && /^(?:\.\s?|\s)$/.test(t.sep) && surnames.has(t.word) && initials.has(p1.raw)) return true; // "R. Winter"
     if (cased && p1?.capital && /^\s$/.test(t.sep) && t.capital && (FIRST_NAMES.has(p1.word) || (!solid && i > 1 && !isCommon(p1.word) && near(p1.sep) && PERSON_BEFORE.has((ts[i - 2] as Token).word)))) return true;
-    if (prev && near(sep) && parts.has(prev.word) && (prev.capital || !cased) && (!/,/.test(sep) || pairs.has(`${prev.word} ${t.word}`))) return true;
-    if (next1 && parts.has(next1.word) && (next1.capital || !cased) && (!/,/.test(next1.sep) || pairs.has(`${t.word} ${next1.word}`))) return true;
+    if (prev && near(sep) && listed(prev.word) && (prev.capital || !cased) && (!/,/.test(sep) || pairs.has(`${prev.word} ${t.word}`))) return true;
+    if (next1 && listed(next1.word) && (next1.capital || !cased) && (!/,/.test(next1.sep) || pairs.has(`${t.word} ${next1.word}`))) return true;
     if (prev && (near(sep) || /^\.\s$/.test(sep)) && (PERSON_BEFORE.has(prev.word) || (!solid && GREETING.has(prev.word)))) return true;
     if (!cased && solid) return false;
     if (prev && near(sep) && ((AFTER_PICKUP.has(prev.word) && !solid) || (ADDRESSED.has(prev.word) && !solid) || (prev.word === 'up' && !!prev2 && AFTER_PICKUP.has(prev2.word)))) return true;
@@ -236,10 +270,39 @@ function nameMatcher(values: readonly string[]): Matcher | null {
     return false;
   };
 
-  const counts = (ts: readonly Token[], i: number, end: number, n: NamePart, withS: boolean, cased: boolean, german: boolean): boolean => {
+  /**
+   * "Daisy has a nut allergy", "Rose a oublié son doudou": the word opens a sentence and a verb follows. A verb that also
+   * follows things ("Rose is my favourite colour") needs a sign of a person behind it; so does any verb after a month, a
+   * place, a German noun (`solid`) or a word for an idea or a material (Hope, Olive), which open sentences by themselves.
+   */
+  const opensWithPerson = (ts: readonly Token[], i: number, end: number, name: string, solid: boolean): boolean => {
+    let k = end;
+    const joined = (t: Token | undefined): t is Token => !!t && /^(?:\s+|['’`]\s?)$/.test(t.sep);
+    if (!(ts[i] as Token).capital && !solid) return false;
+    while (k < end + 3 && joined(ts[k]) && BEFORE_VERB.has((ts[k] as Token).word)) k++;
+    const between = ts.slice(end, k).map(t => t.word), negated = between.some(w => w === 'ne' || w === 'n'), verb = ts[k];
+    if (!joined(verb) || verb.capital) return false;
+    if (PERSON_VERBS.has(verb.word)) return true;
+    const be = VERBS_BE.has(verb.word), need = VERBS_NEED.has(verb.word);
+    if (!negated && !be && !need && !VERBS.has(verb.word) && !VERBS_HAVE.has(verb.word)) return false;
+    const rest: string[] = []; // the rest of the sentence
+    for (let j = k + 1; j < ts.length && j < k + 13 && !/[.!?\n]/.test((ts[j] as Token).sep); j++) rest.push((ts[j] as Token).word);
+    const [w0 = '', w1 = ''] = rest, signs = rest.some(w => PERSON_SIGNS.has(w));
+    if (signs || (!FIXED.has(name) && /^(?:kommt|kam|geht|ging|darf|mochte|wollte)$/.test(verb.word))) return true; // "Linde kommt morgen nicht"
+    if (solid) return false;
+    if (/^(?:be|sein|etre)$/.test(w0) && !PERSON_IS.has(w1) && !/^(?:there|at|with|in|da|la)$/.test(w1)) return false; // "Rose can be pruned in March"
+    if (rest.some(w => PERSON_SIGNS_LOOSE.has(w)) || PERSON_IS.has(be ? w0 : '')) return true;
+    if (IDEAS.has(name)) return rest.some(w => PRONOUNS.has(w)) || ACTIONS.has(w0) || (w0.length < 4 && ACTIONS.has(w1));
+    if (be) return between.includes('s') || (/^(?:not|t|pas|nicht|still|also|noch|schon|encore|aussi|deja|so|very|sehr|tres|really|just)$/.test(w0) && PERSON_IS.has(w1)); // "s'est fait mal", "isn't well"
+    if (need) return AFTER_NEED.has(w0);
+    if (verb.word === 'a' && !negated && k === end) return AFTER_A.has(w0); // "a" and "à" are folded alike
+    return true;
+  };
+
+  const counts = (ts: readonly Token[], i: number, end: number, n: NamePart, withS: boolean, cased: boolean, inGerman: boolean): boolean => {
     const t = ts[i] as Token, prev = ts[i - 1], next = ts[end], one = end === i + 1;
     if (ts.slice(i, end).some(x => x.guessed)) return true; // nobody writes the everyday word as "P1erre"
-    const solid = FIXED.has(n.p.text) || (german && NOUNS.has(n.p.text)), beside = prev && near(t.sep) ? prev : undefined, next1 = next && near(next.sep) ? next : undefined;
+    const solid = FIXED.has(n.p.text) || (inGerman && NOUNS.has(n.p.text)), beside = prev && near(t.sep) ? prev : undefined, next1 = next && near(next.sep) ? next : undefined;
     if (beside && SAINT.has(beside.word) || (prev && /^[.\s-]{1,2}$/.test(t.sep) && SAINT.has(prev.word))) return false; // a church or a town
     if (withS) { // "Leas Schule", but not "jeans" for Jean or "Lucas" for Luca
       if (!t.capital) return false;
@@ -264,6 +327,7 @@ function nameMatcher(values: readonly string[]): Matcher | null {
     if (n.p.text.length <= 2 && cased && one && (!t.capital || (t.raw.length > 1 && t.shout && !ts.every(x => x.digits || x.shout)))) return false; // "AL", "LI"
     if (t.capital && beside && ARTICLES.has(beside.word)) return false;
     if (asPerson(ts, i, end, solid, cased)) return true;
+    if (n.given && !beside && opensWithPerson(ts, i, end, n.p.text, solid || !cased)) return true;
     if (beside && ARTICLES.has(ts[i - 2]?.word ?? '') && /^(?:petite?|grande?|kleine[nrs]?|little|old|big|great)$/.test(beside.word)) return false; // "Le petit Prince"
     // a capital inside a sentence, alone ("with Grace tomorrow"), not part of a title or a street ("Baker Street")
     return !solid && t.capital && !t.shout && !!beside && !(next1?.capital) && !/["'“”«»(]/.test(t.sep) && (!beside.capital || i === 1 || /[.!?\n]/.test(beside.sep));
@@ -272,15 +336,15 @@ function nameMatcher(values: readonly string[]): Matcher | null {
   return (ts, il) => {
     if (anywhere.length) { const s = ts.map(t => t.raw).join(''); if (anywhere.some(a => s.includes(a))) return true; }
     if (!parts.size) return false;
-    const cased = ts.some(t => t.capital), german = ts.some(t => GERMAN.has(t.word));
+    const cased = ts.some(t => t.capital), inGerman = german(ts);
     for (let i = 0; i < ts.length; i++) {
       const t = ts[i] as Token;
       if (t.digits) continue;
       for (const n of parts.values()) {
         const end = spelled(ts, i, forReading(n.p, il), false, il);
-        if (end > 0 && counts(ts, i, end, n, false, cased, german)) return true;
+        if (end > 0 && counts(ts, i, end, n, false, cased, inGerman)) return true;
         const endS = spelled(ts, i, forReading(n.s, il), false, il);
-        if (endS > 0 && counts(ts, i, endS, n, true, cased, german)) return true;
+        if (endS > 0 && counts(ts, i, endS, n, true, cased, inGerman)) return true;
       }
       if (glued.has(t.word) || (il && t.guessed && gluedIL.has(oneIL(t.word)))) return true;
       // glued with capitals ("#FamilieKoch"): two tokens with nothing between them
@@ -396,6 +460,20 @@ function streetForms(own: readonly string[]): { long: Phrase[]; short: Phrase[];
   return { long: [...long.values()], short: [...short.values()], bare };
 }
 
+/** The street with its name cut short ("rue de la Rép'", "Boxhag. Str."), with its street word written in full or short. */
+function clipped(own: readonly string[]): Phrase[] {
+  const out = new Map<string, Phrase>();
+  for (const at of new Set([0, own.length - 1])) for (const group of STREET_TYPES) {
+    if (own.length < 2 || !group.includes(own[at] as string)) continue;
+    const k = at === 0 ? own.length - 1 : at - 1, w = own[k] as string; // the word farthest from "rue", nearest to "Straße"
+    for (let n = 3; w.length >= 6 && n < w.length - 1; n++) for (const type of group) {
+      const p = phrase(own.map((x, j) => (j === at ? type : j === k ? w.slice(0, n) : x)));
+      out.set(p.text, p);
+    }
+  }
+  return [...out.values()];
+}
+
 interface Address { street: string[]; houses: Set<string>; name: string[] }
 /** The street and house number in an address, wherever its lines put them; null when there is no such part. */
 function parseAddress(value: string): Address | null {
@@ -463,6 +541,8 @@ function addressMatcher(value: string): Matcher {
   const common = COMMON_STREETS.has(b.text) || b.text.length < 4 || bare.every(w => isCommon(collapse(w)) || schoolGeneric(collapse(w)));
   const codes = new Set(value.match(/\d{4,}/g) ?? []); // its own postcode is not "another house"
   const houses = new Set([...a.houses].map(h => h.replace(/^0+/, '')));
+  // "rue de la Rép'": the last word of the name cut short, counted only beside its own house number
+  short.push(...clipped(a.street));
   const named = a.name.length ? long.map(p => phrase([...a.name, p.text])) : [];
   if (!common && b.text.length >= 5) short.push(b); // "Ziegler 41"
   return (ts, il) => {
@@ -505,7 +585,8 @@ function schoolMatcher(value: string): Matcher {
   if (!named.length) return whole;
   // A street ("Volksschule Neubaugasse"), a saint or a famous person needs the school beside it.
   const p = phrase(own.length ? own : named), last = own[own.length - 1] ?? '', street = /(?:gasse|strasse|weg|platz|allee|street|road|lane|avenue)$/.test(last);
-  const sure = own.length > 0 && p.text.length >= 5 && !street && !ws.some(w => SAINT.has(w));
+  // Two distinctive words together are the school's full name. One alone may be the hill or the street it is named after.
+  const sure = own.length > 1 && p.text.length >= 5 && !street && !ws.some(w => SAINT.has(w));
   // one distinctive word of a longer name, next to a word for school ("Regenbogen Grundsch.", "école Jaurès")
   const single = named.length > 1 ? named.filter(w => w.length >= 4 && (own.includes(w) || FIGURES.has(collapse(w)))).map(w => phrase([w])) : [];
   if (UNSPACED.test(value)) { const v = words(value).join(''); return ts => ts.map(t => t.raw).join('').includes(v); }
@@ -517,6 +598,14 @@ function schoolMatcher(value: string): Matcher {
     return SCHOOL_WORDS.has(ts[k]?.word ?? '') || (!!(ts[i] as Token).capital && !!ts[end] && near((ts[end] as Token).sep) && SCHOOL_WORDS.has((ts[end] as Token).word));
   };
   const schoolNear = (ts: readonly Token[], i: number, end: number): boolean => attends(ts, i) || ts.slice(Math.max(0, i - 3), i).some(t => SCHOOL_WORDS.has(t.word)) || ts.slice(Math.max(0, i - 4), i).some(t => SCHOOL_LIFE.has(t.word)) || ts.slice(end, end + 3).some(t => SCHOOL_WORDS.has(t.word) || SCHOOL_LIFE.has(t.word));
+  /** A word that is only about school ("Elternabend", "cantine", "homework") in the same sentence. */
+  const talk = (ts: readonly Token[], i: number, end: number): boolean => {
+    const about = (k: number, t = ts[k] as Token) => SCHOOL_TALK.has(t.word) || (/^c[em]$/.test(t.raw) && ts[k + 1]?.sep === '' && /^[12]$/.test((ts[k + 1] as Token).raw)) || // "CE1"
+       (/^schul|schulen?$|^eltern|^klassen/.test(t.word) && !/^schul(?:d|ter|z)/.test(t.word));
+    for (let k = i - 1; k >= 0 && k > i - 13 && !/[.!?\n]\s/.test((ts[k + 1] as Token).sep); k--) if (about(k)) return true;
+    for (let k = end; k < ts.length && k < end + 12 && !/[.!?\n]\s/.test((ts[k] as Token).sep); k++) if (about(k)) return true;
+    return false;
+  };
   return (ts, il) => {
     if (whole(ts, il)) return true;
     const q = forReading(p, il), cased = ts.some(t => t.capital);
@@ -524,7 +613,10 @@ function schoolMatcher(value: string): Matcher {
       const end = spelled(ts, i, q, true, il), t = ts[i] as Token;
       if (end > 0) {
         if (own.length && i === 0 && end === ts.length) return true; // a topic or tag that is only this name
-        if (own.length ? schoolNear(ts, i, end) : beside(ts, i, end) || (attends(ts, i) && (t.capital || !cased))) return true;
+        if (own.length ? schoolNear(ts, i, end) || talk(ts, i, end) : beside(ts, i, end) || (attends(ts, i) && (t.capital || !cased))) return true;
+        // everyday words with a capital, in a sentence about school: "la cantine des Tilleuls", not "avenue des Tilleuls"
+        const lead = ts.slice(Math.max(0, i - 3), i), led = named.length > 1 || /^(?:des?|du|aux|les)$/.test(ts[i - 1]?.word ?? '');
+        if (!own.length && cased && t.capital && !t.shout && led && !german(ts) && !ws.some(w => SAINT.has(w)) && !lead.some(x => STREET_TYPES.some(g => g.includes(x.raw))) && talk(ts, i, end)) return true;
         const next = ts[end];
         if (own.length && next && /^[1-8]$/.test(next.raw) && ts[end + 1]?.sep === '' && /^[a-d]$/.test((ts[end + 1] as Token).word)) return true; // class 3b
         const house = !!next && /^\s$/.test(next.sep) && next.raw.length <= 4 && houseNumber(ts, end, true) && !(ts[end + 1]?.sep === '' && !ts[end + 1]?.digits); // the street, not the school
@@ -532,7 +624,10 @@ function schoolMatcher(value: string): Matcher {
         const some = !!ts[i - 1] && INDEFINITE.has((ts[i - 1] as Token).word); // "ein Schmetterling"
         if (sure && !house && !word && !some) return true;
       }
-      for (const w of single) { const e = spelled(ts, i, forReading(w, il), false, il); if (e > 0 && schoolNear(ts, i, e)) return true; }
+      // "en 5e primaire à St-Joseph", but not the church of that name
+      const saint = SAINT.has(ts[i - 1]?.word ?? '') && !ts.slice(Math.max(0, i - 4), end + 3).some(x => CHURCH.has(x.word));
+      if (end > 0 && saint && (attends(ts, i) || ts.slice(Math.max(0, i - 5), i).some(x => SCHOOL_WORDS.has(x.word) || SCHOOL_LIFE.has(x.word)))) return true;
+      for (const w of single) { const e = spelled(ts, i, forReading(w, il), false, il); if (e > 0 && (schoolNear(ts, i, e) || (!FIGURES.has(w.text) && talk(ts, i, e)))) return true; }
     }
     return false;
   };
@@ -543,13 +638,13 @@ function schoolMatcher(value: string): Matcher {
 function compile(values: readonly PrivateValue[]): { kind: PrivateKind; match: Matcher }[] {
   const out: { kind: PrivateKind; match: Matcher }[] = [];
   for (const v of values) {
-    if (!v || !(PRIVATE_KINDS as readonly unknown[]).includes(v.kind) || typeof v.value !== 'string' || !words(v.value).length) throw new TypeError('malformed private value');
+    if (!v || !(PRIVATE_KINDS as readonly unknown[]).includes(v.kind) || typeof v.value !== 'string' || (v.owner !== undefined && typeof v.owner !== 'boolean') || !words(v.value).length) throw new TypeError('malformed private value');
     if (v.kind === 'phone') out.push({ kind: v.kind, match: phoneMatcher(v.value) });
     else if (v.kind === 'email') out.push({ kind: v.kind, match: emailMatcher(v.value) });
     else if (v.kind === 'address') out.push({ kind: v.kind, match: addressMatcher(v.value) });
     else if (v.kind === 'school') out.push({ kind: v.kind, match: schoolMatcher(v.value) });
   }
-  const names = nameMatcher(values.filter(v => v.kind === 'name').map(v => v.value));
+  const names = nameMatcher(values.filter(v => v.kind === 'name'));
   if (names) out.push({ kind: 'name', match: names });
   return out;
 }
