@@ -45,6 +45,14 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | One folder, one home | Opening a member's folder a second time stops the older one. Copies of the folder on other computers are not noticed |
 | Up to four acks per message | The home sends the first and at most three more. Other code in the same process can use them up |
 
+## Receiving (`packages/net/src/member.ts`, `relay_pool.ts`)
+| Limit | What it means |
+|---|---|
+| Mail from someone who isn't a contact waits until a relay has given the vouches | Vouches are not kept on disk. If no lookup relay answers, such mail waits, and nothing is refused or lost |
+| One relay's vouches are enough to begin | If that relay lacks a vouch, the mail is refused, and taken only if a relay delivers it again after the vouch is known, for instance at the next connection |
+| At most 100 pages of stored mail per relay and connection | Someone who fills a relay with tens of thousands of wraps for one member can hide older mail there. Other inbox relays are not affected |
+| A second with more wraps than a relay gives at once | What the relay leaves out of that one second is not read. Wraps are dated at random over two days, so this takes someone doing it on purpose |
+
 ## Private values (`src/private_values.ts`)
 | Limit | What it means |
 |---|---|
