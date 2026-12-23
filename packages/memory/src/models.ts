@@ -12,10 +12,11 @@
 
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { guardFetch, isLoopback, MODEL_HOSTS, SIDECAR_KEY } from './egress.ts';
+import { renameWritten } from './rename.ts';
 
 export const LLAMA_CPP_BUILD = 'b12110';
 
@@ -95,7 +96,7 @@ export async function download(asset: Asset, dest: string, opts: { fetch?: typeo
     await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
     const got = hash.digest('hex');
     if (done !== asset.size || got !== asset.sha256) throw new Error(`checksum mismatch for ${asset.url}: refusing to use it`);
-    renameSync(tmp, dest);
+    renameWritten(tmp, dest);
   } catch (e) {
     out.destroy();
     rmSync(tmp, { force: true });
@@ -134,7 +135,7 @@ export async function ensureModels(dir: string, opts: { gpu?: 'cpu' | 'vulkan'; 
     const tar = process.platform === 'win32' ? join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32', 'tar.exe') : 'tar';
     const x = spawnSync(tar, ['-xf', archive, '-C', tmp], { encoding: 'utf8' });
     if (x.status !== 0) throw new Error(`could not unpack ${archive}: ${x.stderr || x.error}`);
-    renameSync(tmp, binDir);
+    renameWritten(tmp, binDir);
     rmSync(archive, { force: true });
     server = findServer(binDir);
     if (!server) throw new Error('llama-server not found in the pinned archive');

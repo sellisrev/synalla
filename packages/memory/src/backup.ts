@@ -19,6 +19,7 @@ import { closeSync, openSync, readSync, rmSync, statSync, writeFileSync, mkdtemp
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { guardFetch, sameOrigin } from './egress.ts';
+import { renameWritten } from './rename.ts';
 
 export const PIECE = 1024 * 1024;
 const MAGIC = Buffer.from('SMB1');
@@ -239,12 +240,12 @@ export function folderTarget(root: string): Target {
       }
     },
     async put(name, data) {
-      const { mkdir, writeFile, rename } = await fsp;
+      const { mkdir, writeFile } = await fsp;
       const p = path(name);
       await mkdir(join(p, '..'), { recursive: true });
       const tmp = `${p}.${randomBytes(4).toString('hex')}.tmp`;
       await writeFile(tmp, data);
-      await rename(tmp, p);
+      renameWritten(tmp, p);
     },
     async delete(name) {
       const { rm } = await fsp;

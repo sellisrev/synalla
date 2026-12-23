@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { renameWritten } from './rename.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -182,7 +183,7 @@ export function passphraseKeychain(dir: string, passphrase: () => string | undef
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const tmp = `${file(name)}.tmp`;
       fs.writeFileSync(tmp, Buffer.concat([PMAGIC, salt, nonce, body, c.getAuthTag()]), { mode: 0o600 });
-      fs.renameSync(tmp, file(name));
+      renameWritten(tmp, file(name));
     },
     delete(name) {
       checkName(name);
