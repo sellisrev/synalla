@@ -18,13 +18,13 @@ export class Lane {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private closed = false;
 
-  /** Resolves when the job has ended, whether it failed or not. After close() no job starts, and nothing resolves. */
-  run(who: string, job: Job): Promise<void> {
+  /** Resolves when the job has ended, whether it failed or not. `late` is called if it gives up its place. After close() no job starts, and nothing resolves. */
+  run(who: string, job: Job, late: () => void = () => {}): Promise<void> {
     return new Promise(res => {
       const start = () => {
         let over = false;
         const release = () => { if (over) return; over = true; clearTimeout(t); this.timers.delete(t); this.busy.delete(who); this.queue(who); this.next(); };
-        const t = setTimeout(release, Lane.PATIENCE_SECONDS * 1000);
+        const t = setTimeout(() => { release(); late(); }, Lane.PATIENCE_SECONDS * 1000);
         this.timers.add(t);
         void (async () => { try { await job(); } catch { /* the job's own business */ } release(); res(); })();
       };

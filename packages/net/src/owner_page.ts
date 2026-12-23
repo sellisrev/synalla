@@ -31,7 +31,7 @@ import type { Member, Outgoing } from './member.ts';
 
 /** What the page needs: a member, and the owner's own names for people, where there are any. */
 export interface OwnerView {
-  member: Pick<Member, 'outgoing' | 'contacts' | 'held' | 'approve' | 'allowPrivate' | 'sendApproved'>;
+  member: Pick<Member, 'outgoing' | 'contacts' | 'held' | 'approve' | 'allowPrivate' | 'sendApproved' | 'noAtRisk'>;
   nameOf?: (pubkey: string) => string | null | undefined;
 }
 
@@ -252,7 +252,7 @@ ${under(to, c => where(c, o))}${others.length ? `<p class="cap">"Send now" doesn
   const open = all.filter(o => o.state === 'open').reverse(), held = all.filter(o => o.state === 'held').reverse();
   const waiting = open.length + held.length, stoppable = way.filter(canStop);
   return page('Messages your agent wants to send', `<h1>Messages your agent wants to send</h1>
-<p class="note">${waiting ? `<strong>${count(waiting, 'message')} ${waiting === 1 ? 'waits' : 'wait'} for your answer.</strong>` : '<strong>Nothing waits for your answer.</strong>'} Your agent writes them; only you can let them go. This page is on your computer only. <a href="${base}">Look again</a></p>
+${v.member.noAtRisk() ? '<p class="note" role="alert"><strong>A no you gave is not saved on this computer yet.</strong> It counts, and your home keeps trying to save it. But if your home stops before that works, the message may go out later. The disk may be full: make room, then load this page again.</p>\n' : ''}<p class="note">${waiting ? `<strong>${count(waiting, 'message')} ${waiting === 1 ? 'waits' : 'wait'} for your answer.</strong>` : '<strong>Nothing waits for your answer.</strong>'} Your agent writes them; only you can let them go. This page is on your computer only. <a href="${base}">Look again</a></p>
 ${section('open', 'Waiting for your yes', 'Read each one as if it were a letter with your name on it. The text in the frame is what the other side gets. A small frame inside it marks a character that would otherwise be invisible.', open, openCard)}
 ${section('held', 'Stopped: private information inside', 'These contain something you marked as private, or something that looks like a password or a bank, card or ID number.', held, heldCard)}
 ${section('unsent', 'Approved, but not sent', '', unsent, unsentCard)}

@@ -6,6 +6,8 @@
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
@@ -22,7 +24,7 @@ import { askRumor, answerRumor } from '../../../src/entries.ts';
 const relays = new Map();
 /**
  * `limit`: most events per answer, newest first. `mute`: takes requests and never answers. `drip`: ms between events.
- * `refuse`: ends every request at once. `during`: called after each stored event it sends for a one-off request, with a
+ * `refuse`: ends every request at once. `ignores`: takes no notice of a request's own limit. `during`: called after each stored event it sends for a one-off request, with a
  * function that publishes an event; like some relays, it sends such events to a request it is still answering.
  */
 function relay(url, o = {}) {
@@ -48,7 +50,7 @@ class FakeSocket {
     r.requests.push(fs[0]);
     if (r.refuse) return this.say(['CLOSED', id, 'no']);
     this.subs.set(id, fs);
-    const found = r.stored.filter(e => fs.some(f => matches(f, e))).sort((a, b) => b.created_at - a.created_at).slice(0, Math.min(r.limit, fs[0].limit ?? Infinity));
+    const found = r.stored.filter(e => fs.some(f => matches(f, e))).sort((a, b) => b.created_at - a.created_at).slice(0, Math.min(r.limit, (r.ignores ? undefined : fs[0].limit) ?? Infinity));
     for (const e of found) {
       if (r.drip) await new Promise(go => setTimeout(go, r.drip));
       if (this.subs.get(id) !== fs) return;
@@ -575,16 +577,136 @@ test('a save that fails while answering loses neither the answer nor the once', 
   assert.equal(out.filter(w => unwrap(w, friend.sk).inner.kind === KIND.OFFER).length, 1);
 });
 
-test('a message that ends the process every time is given up after three starts', async () => {
-  relay(IN); relay(LOOK); const friend = peer(); let a = mk({ contacts: [friend.pk] }), calls = 0;
-  a.m.hooks.onOther = never; void a.m.onWrap(mail(friend, a.m.pubkey), IN);
-  await until(() => Object.keys(onDisk(a.dir).todo).length);
-  for (let i = 1; i <= 4; i++) {
-    const n = a.dir; a.m.stop(); a = mk({ dir: n }); a.m.hooks.onOther = () => { calls++; return never(); };
-    await a.m.start(); await until(() => (i < 4 ? calls === i : !Object.keys(a.m.st.todo).length));
-  }
-  assert.equal(calls, 3); assert.ok(a.events().some(e => e.ev === 'handle_given_up'));
+/** Start a home in a process of its own that dies in the hook for kind 20. Returns the kinds it showed and what it told the owner. */
+async function doomed(dir, wraps = []) {
+  const src = new URL('../src/member.ts', import.meta.url).href, code = `
+    const { Member } = await import(${JSON.stringify(src)}); globalThis.WebSocket = class { constructor() { setImmediate(() => this.onclose?.()); } close() {} };
+    const say = x => writeSync(1, JSON.stringify(x) + String.fromCharCode(10)); const { writeSync } = await import('node:fs');
+    const m = new Member({ name: 't', dir: process.env.HOME_DIR, inboxRelays: ['wss://in.example'], discoveryRelays: [] }, { onOther: (what, d) => {
+      say([what, d.kind]); if (what === 'unknown_kind' && d.kind === 20) process.kill(process.pid, 'SIGKILL'); } });
+    m.send = async () => true; m.pool.publish = async () => []; await m.start(); for (const w of JSON.parse(process.env.WRAPS)) void m.onWrap(w, 'wss://in.example');
+    while (Object.keys(m.st.todo).length) await new Promise(r => setTimeout(r, 5)); m.stop(); process.exit(0);`;
+  const child = spawn(process.execPath, ['--import', new URL('../../../tools/ts-resolve.mjs', import.meta.url).href, '--input-type=module', '-e', code], { env: { ...process.env, HOME_DIR: dir, WRAPS: JSON.stringify(wraps) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; child.stdout.on('data', d => { out += d; }); const [status] = await once(child, 'close');
+  return { status, said: out.trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) };
+}
+const ofKind = (kind, from, to) => giftWrap(makeRumor({ kind, created_at: nowSeconds(), tags: [], content: 'k' + kind }, from.pk), from.sk, to);
+
+test('a message that ends the process each time is given up after three crashes and the owner is told; mail that only waited is shown', async () => {
+  relay(IN); relay(LOOK); const friend = peer(), other = peer(), a = mk({ contacts: [friend.pk, other.pk] }), to = a.m.pubkey; a.m.stop();
+  const runs = [await doomed(a.dir, [ofKind(20, friend, to), ofKind(21, friend, to), ofKind(22, friend, to), ofKind(23, other, to)])];
+  assert.equal(Object.keys(onDisk(a.dir).todo).length, 4, 'all were accepted');
+  while (runs.length < 6 && runs.at(-1).status !== 0) runs.push(await doomed(a.dir));
+  assert.equal(runs.length, 4); const said = runs.flatMap(r => r.said);
+  assert.equal(said.filter(([, k]) => k === 20).length, 4, 'three times handled, once given up'); assert.deepEqual(said.filter(([w]) => w === 'handle_given_up'), [['handle_given_up', 20]]);
+  for (const k of [21, 22, 23]) assert.ok(said.some(([w, x]) => w === 'unknown_kind' && x === k), 'shown: ' + k);
 });
+
+test('stopping cleanly gives nothing up, however often, whether a message was being handled or only waited', async () => {
+  relay(IN); relay(LOOK, { refuse: true }); const friend = peer(), theirs = peer(); let a = mk({ contacts: [friend.pk] }), calls = 0;
+  a.m.addVouch(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 })); a.m.hooks.onOther = never;
+  for (const p of [friend, friend, theirs]) void a.m.onWrap(mail(p, a.m.pubkey), IN);
+  await until(() => Object.keys(onDisk(a.dir).todo).length === 3);
+  for (let i = 1; i <= 5; i++) {
+    a.m.stop(); a = mk({ dir: a.dir }); a.m.hooks.onOther = () => { calls++; return never(); };
+    await a.m.start(); await until(() => calls === i); assert.equal(Object.keys(a.m.st.todo).length, 3);
+  }
+  assert.ok(Object.values(a.m.st.todo).every(t => t.tries === 0));
+});
+
+test('a hook that waits for long is no longer what a crash is blamed on', () => having(Lane, { PATIENCE_SECONDS: 0.05 }, async () => {
+  relay(IN); relay(LOOK); const friend = peer(), a = mk({ contacts: [friend.pk] }), list = () => JSON.parse(readFileSync(join(a.dir, 'handling.json'), 'utf8')); let during;
+  a.m.hooks.onOther = () => { during = list(); return never(); }; void a.m.onWrap(mail(friend, a.m.pubkey), IN);
+  await until(() => during); assert.deepEqual(during, Object.keys(a.m.st.todo)); await until(() => !list().length);
+  const b = mk({ contacts: [friend.pk] }); await b.m.onWrap(mail(friend, b.m.pubkey), IN); assert.equal(b.got.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(b.dir, 'handling.json'), 'utf8')), [], 'nor is one that is done');
+}));
+
+test('messages that were being handled at a crash are handled one at a time afterwards, so that only the cause is there at the next one', async () => {
+  relay(IN); relay(LOOK); const [x, y, z] = [peer(), peer(), peer()], a = mk({ contacts: [x.pk, y.pk, z.pk] }), to = a.m.pubkey; a.m.hooks.onOther = never;
+  for (const p of [x, y]) void a.m.onWrap(mail(p, to), IN); await until(() => a.m.running.size === 2);
+  const b = mk({ dir: crash(a.dir) }), begun = []; b.m.hooks.onOther = (_w, d) => { begun.push(d.from); return never(); };
+  await b.m.start(); await until(() => begun.length); assert.ok(Object.values(b.m.st.todo).every(t => t.tries === 1));
+  void b.m.onWrap(mail(z, to), IN); await until(() => begun.includes(z.pk)); assert.deepEqual(begun, [x.pk, z.pk]);
+  const last = crash(b.dir), st = onDisk(last); for (const t of Object.values(st.todo)) t.tries = 2; writeFileSync(join(last, 'state.json'), JSON.stringify(st));
+  writeFileSync(join(last, 'handling.json'), JSON.stringify(Object.keys(st.todo))); const c = mk({ dir: last }); await c.m.start();
+  await until(() => !Object.keys(onDisk(last).todo).length); assert.deepEqual(c.got, [], 'given up, and that is saved');
+});
+
+test('someone no longer trusted when the turn of their message comes: it is dropped, and an ask gets no answer', async () => {
+  const friend = peer(), a = answering({ contacts: [friend.pk] }); a.m.setEntries([pump()]); let go, shown = 0; const wait = new Promise(r => { go = r; });
+  a.m.hooks.onOther = () => { shown++; return wait; };
+  const both = [a.m.onWrap(mail(friend, a.m.pubkey), IN), a.m.onWrap(mail(friend, a.m.pubkey), IN)]; await until(() => shown);
+  a.m.setContacts([]); go(); await Promise.all(both);
+  assert.equal(shown, 1); assert.equal(Object.keys(a.m.st.todo).length, 0); assert.equal(a.events().filter(e => e.why === 'no longer trusted').length, 1);
+  a.m.setContacts([friend.pk]); a.m.hooks.onAsk = (_a, _f, c) => { a.m.setContacts([]); return c; };
+  await a.m.onWrap(giftWrap(askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds() }, friend.pk), friend.sk, a.m.pubkey), IN);
+  assert.ok(a.events().some(e => e.ev === 'ask_handled' && e.chosen === 1)); assert.ok(!a.out.some(w => unwrap(w, friend.sk).inner.kind === KIND.OFFER));
+  const stranger = peer(), cards = []; a.m.gate.receive = () => ({ action: 'show', tier: 'D', reasons: [] }); a.m.hooks.onOther = (what, d) => { cards.push([what, d.from]); };
+  await a.m.onWrap(ofKind(KIND.KNOCK, stranger, a.m.pubkey), IN); assert.deepEqual(cards, [['knock', stranger.pk]], 'a knock needs no trust');
+});
+
+// ---- a wrong clock, older state files, acks that fail ----
+
+test('mail refused because the clock was wrong comes in once it is right, without a new connection', t => having(Member, { LOOK_AGAIN_SECONDS: 0.02 }, async () => {
+  const { now: clock } = Date; t.after(() => { Date.now = clock; });
+  for (const [off, why] of [[-3600, 'dated in the future'], [11 * DAY, 'too old']]) {
+    const inbox = relay(IN); relay(LOOK); const friend = peer(), { m, got, events } = mk({ contacts: [friend.pk] });
+    await m.start(); await until(() => m.st.mailReadTo[IN] && m.vouchesKnown && !m.judging); const w = mail(friend, m.pubkey), n = inbox.requests.length;
+    Date.now = () => clock() + off * 1000; inbox.publish(w); await until(() => events().some(e => e.why === why));
+    assert.equal(m.st.seenWraps[w.id], undefined); Date.now = clock; await until(() => got.length === 1);
+    assert.ok(inbox.requests.slice(n).every(f => f.ids), 'only that wrap was asked for'); assert.equal(m.undated.size, 0, 'and it is not asked for again'); m.stop();
+  }
+}));
+
+test('a clean-up while the clock is ahead forgets nothing, so mail still comes in and none twice', async t => {
+  const { now: clock } = Date; t.after(() => { Date.now = clock; }); const friend = peer();
+  for (const any of [true, false]) {
+    const { m, got } = mk({ contacts: [friend.pk] }), w = mail(friend, m.pubkey); if (any) await m.onWrap(w, IN);
+    Date.now = () => clock() + 30 * DAY * 1000; m.prune(); m.prune(); Date.now = clock;
+    await m.onWrap(w, IN); await m.onWrap(mail(friend, m.pubkey, { age: 60 }), IN); assert.equal(got.length, 2);
+  }
+});
+
+test('mail that older code refused or dated wrongly is judged again; what it took is not', async () => {
+  const inbox = relay(IN), look = relay(LOOK), friend = peer(), theirs = peer(), a = mk({ contacts: [friend.pk] });
+  const [refused, late, taken] = [mail(theirs, a.m.pubkey), mail(friend, a.m.pubkey), mail(friend, a.m.pubkey)]; inbox.stored.push(refused, late, taken);
+  await a.m.onWrap(refused, IN); await a.m.onWrap(taken, IN); a.m.stop();
+  const st = onDisk(a.dir); for (const w of Object.values(st.wrapInner)) delete w.refused;
+  st.seenWraps[late.id] = nowSeconds(); st.wrapInner[late.id] = { inner: unwrapId(late, a.m), sender: friend.pk, kind: 14, lastAck: 0 };
+  look.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 })); writeFileSync(join(a.dir, 'state.json'), JSON.stringify(st));
+  const b = mk({ dir: a.dir }); assert.ok(b.m.st.wrapInner[refused.id].refused); assert.ok(!b.m.st.wrapInner[taken.id].refused); await b.m.start(); await until(() => b.got.length === 2); assert.deepEqual(new Set(b.got), new Set([friend.pk, theirs.pk]));
+  await b.m.onWrap(taken, IN); assert.equal(b.got.length, 2); b.m.stop();
+  delete st.acked; writeFileSync(join(a.dir, 'state.json'), JSON.stringify(st)); const c = mk({ dir: a.dir });
+  assert.ok(Object.values(c.m.st.wrapInner).every(w => !w.refused), 'nothing says what was taken, so nothing is judged again');
+});
+const unwrapId = (w, m) => unwrap(w, m.st.sk).inner.id;
+
+test('an ack that no relay took stays owed, over a restart too, and is tried again, four times at most', () => having(Member, { LOOK_AGAIN_SECONDS: 0.02 }, async () => {
+  relay(IN); relay(LOOK); const friend = peer(), a = answering({ contacts: [friend.pk] }), w = mail(friend, a.m.pubkey), one = m => Object.values(m.st.acked)[0];
+  a.m.inboxOf = async () => []; await a.m.onWrap(w, IN); assert.equal(one(a.m).owed, true); a.m.stop();
+  const b = answering({ dir: a.dir }); await b.m.start(); await until(() => b.out.length === 1 && !one(b.m).owed); assert.equal(one(b.m).sent, 2);
+  const c = answering({ contacts: [friend.pk] }), v = mail(friend, c.m.pubkey); c.m.inboxOf = async () => []; await c.m.start(); await c.m.onWrap(v, IN); assert.equal(one(c.m).sent, 1);
+  one(c.m).lastAck = nowSeconds() - 601; await c.m.onWrap(v, IN); assert.equal(one(c.m).sent, 2, 'asked for by the sender');
+  const calls = []; const { firstAck } = c.m; c.m.firstAck = id => { calls.push(id); return firstAck.call(c.m, id); };
+  one(c.m).lastAck = nowSeconds() - 700; c.m.oweAcks(); assert.equal(calls.length, 0, 'the waits grow'); one(c.m).lastAck = nowSeconds() - 3100; c.m.oweAcks(); assert.equal(calls.length, 1);
+  await until(() => { if (one(c.m).owed) one(c.m).lastAck = 0; return !one(c.m).owed; }); assert.equal(one(c.m).sent, Member.ACKS_PER_MESSAGE);
+}));
+
+test('a relay that ignores the limit is asked for less and less, then left alone; the pauses grow', async () => {
+  await having(RelayPool, { PAGE_EVENTS: 30 }, async () => {
+    const r = relay('wss://r.example', { ignores: true }); r.stored = pageOf(90); const { end } = await readAll(r);
+    assert.equal(end, Infinity); assert.deepEqual(r.requests.map(f => f.limit), [undefined, 15, 7]);
+  });
+  relay(IN); relay(LOOK); const { m } = mk(), waits = []; let calls = 0; const { readBack } = m.pool;
+  m.pool.readBack = async (r, ...x) => r === IN ? (++calls > 8 ? null : calls > 7 ? 5 : Infinity) : readBack.call(m.pool, r, ...x); m.pause = async s => { waits.push(s); };
+  await m.start(); await until(() => m.catchUp.get(IN)?.done); assert.deepEqual(waits.filter(s => s >= 30), [30, 60, 120, 240, 480, 600, 600, 30]);
+});
+
+test('the size limit of an answer counts tags too', () => having(RelayPool, { PAGE_CHARS: 3000 }, async () => {
+  const r = relay('wss://r.example'); r.stored = pageOf(60).map(e => ({ ...e, tags: [['x', 'y'.repeat(100)]] })); const { end, seen } = await readAll(r);
+  assert.equal(end, null); assert.equal(seen.size, 60); assert.ok(r.requests.some(f => f.limit));
+}));
 
 test('after a crash, unfinished mail from someone who isn\'t a contact waits for the vouches; a contact\'s does not', async () => {
   relay(IN); const look = relay(LOOK, { refuse: true }); const friend = peer(), theirs = peer(), a = mk({ contacts: [friend.pk] }), v = createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 });

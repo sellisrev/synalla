@@ -343,10 +343,10 @@ export class Approvals {
     } catch { return false; }
   }
 
-  /** Drop settled approvals older than `keepSeconds`. */
-  prune(keepSeconds = 7 * 86400): void {
+  /** Drop settled approvals older than `keepSeconds`, except those of the messages in `keep`. */
+  prune(keepSeconds = 7 * 86400, keep: ReadonlySet<string> = new Set()): void {
     const t = this.now();
-    for (const [k, a] of this.items) if (a.state !== 'open' && a.state !== 'held' && a.state !== 'yes' && a.created < t - keepSeconds) this.items.delete(k);
+    for (const [k, a] of this.items) if (a.state !== 'open' && a.state !== 'held' && a.state !== 'yes' && a.created < t - keepSeconds && !keep.has(a.rumor.id)) this.items.delete(k);
   }
 
   saved(): Approval[] { return [...this.items.values()].map(copyApproval); }

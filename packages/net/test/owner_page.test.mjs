@@ -301,10 +301,10 @@ test('a card names everyone its button acts on, and nobody else as a recipient',
 });
 
 test('what became of a message is known as long as the message is listed', async t => {
-  const a = peer().pk, x = await mk(t), real = Date.now; t.after(() => { Date.now = real; }); x.relay = 'none'; const token = x.note('hello', a); await x.press('send', token);
+  const a = peer().pk, x = await mk(t), real = Date.now, ran = performance.now; t.after(() => { Date.now = real; performance.now = ran; }); x.relay = 'none'; const token = x.note('hello', a); await x.press('send', token);
   for (const p of Object.values(x.m.st.pending)) p.until = 0; await x.m.retryPending();
   for (let day = 1; day < 20; day++) {
-    Date.now = () => real() + day * 86400_000; x.m.prune(); const html = await x.get(), listed = x.m.outgoing().length > 0;
+    Date.now = () => real() + day * 86400_000; performance.now = () => ran.call(performance) + day * 86400_000; x.m.prune(); const html = await x.get(), listed = x.m.outgoing().length > 0;
     assert.equal(section(html, 'way'), ''); assert.equal(/Nothing was sent/.test(section(html, 'failed')), listed);
   }
   assert.equal(x.m.outgoing().length, 0);
@@ -321,7 +321,7 @@ test('an answer that can\'t be saved sends nothing and says so; a home that was 
   const a = peer().pk, x = await mk(t), token = x.note('hello', a), no = x.note('no', a), save = x.m.save;
   x.m.save = () => { throw new Error('ENOSPC'); };
   assert.match(await x.press('send', token), /could not be saved.*Your yes still stands/s); assert.equal(x.out.length, 0); assert.match(await x.press('dont', no), /Your no counts, but it could not be saved/);
-  x.m.save = save; assert.match(await x.press('resume', token), /On its way/); assert.equal(x.out.length, 1);
+  assert.match(await x.get(), /A no you gave is not saved on this computer yet/); x.m.save = save; assert.match(await x.press('resume', token), /On its way/); assert.doesNotMatch(await x.get(), /not saved on this computer yet/); assert.equal(x.out.length, 1);
   const left = x.note('left', a); save.call(x.m); const y = await mk(t, { dir: x.dir });
   assert.match(await x.press('send', left), /out of date/); const r = await http(x.url); assert.equal(r.status, 503); assert.ok(!r.body.includes('<button')); assert.equal(x.out.length, 1); assert.equal(y.state(left), 'open');
 });

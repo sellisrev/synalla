@@ -78,7 +78,8 @@ export interface Hooks {
   onHeld?: (card: HeldCard) => void;
   /**
    * Anything else worth showing: knock cards ('knock'), a message given up on ('cannot_deliver'), a yes taken back
-   * ('taken_back'), and at the start a message with a yes that has not gone out to everyone ('approved_not_sent').
+   * ('taken_back'), and at the start a message with a yes that has not gone out to everyone ('approved_not_sent') and a
+   * message from someone that is given up because the process died each time it was handled ('handle_given_up').
    */
   onOther?: (what: string, detail: Record<string, unknown>) => void;
 }
@@ -124,7 +125,7 @@ interface Pending { id: string; to: string; kind: number; wrap: NostrEvent; rela
   /** When `wrap` was sealed, if that was later than `first`. */
   sealed?: number }
 
-/** An accepted message that is not handled yet. `tries`: how often a start took it up again. */
+/** An accepted message that is not handled yet. `tries`: how often the process died while its hook had just begun. */
 interface Todo { rumor: Rumor; sender: string; tier: Tier; size: number; tries: number; knock?: { action: string; reasons: string[] } }
 
 interface State {
@@ -146,6 +147,8 @@ interface State {
   seenInner: Record<string, number>;
   /** Ids of messages dated before this may have been forgotten, whatever the replay window was then: such messages are refused. */
   forgotten?: number;
+  /** Clean-up has treated time as having come this far (cleanUpTime). */
+  cleanedTo?: number;
   pending: Record<string, Pending>;
   delivered: Record<string, { to: string; kind: number; first: number; ackedAt: number; attempts: number }>;
   /** Messages held because of a private value, sealed before that: a yes sends this same wrap, as a relay may already have it. */
@@ -193,6 +196,16 @@ export class Member {
   /** Acks and handling run beside receiving, so that a slow relay or hook holds up neither other mail nor other people's. */
   private acks = new Lane();
   private handling = new Lane();
+  /** Messages whose hook began less than Lane.PATIENCE_SECONDS ago: the ones to suspect if the process dies now. */
+  private running = new Set<string>();
+  /** Done once the vouches are known; what someone who isn't a contact may do depends on them. */
+  private vouches: Promise<void> = Promise.resolve();
+  /** Mail from people we trust that the clock (ours or theirs) made look too old or too new: wrap id -> date of the message. In memory only, as such a wrap doesn't count as seen. */
+  private undated = new Map<string, number>();
+  private acking = new Set<string>();
+  /** When the last clean-up was, by the clock that only goes forward; null before the first. */
+  private cleaned: number | null = null;
+  private readonly opened = performance.now();
   private unsaved: ((saved: boolean) => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saveMs = 0;
@@ -214,13 +227,17 @@ export class Member {
   static readonly VOUCHES_PER_AUTHOR = 500;
   static readonly MAX_WAITING_MAIL = 1000;
   static readonly MAX_INCOMING = 1000;
+  static readonly MAX_UNDATED = 1000;
+  static readonly LOOK_AGAIN_SECONDS = 60;
+  /** Seconds a message may be dated ahead of our clock. */
+  static readonly CLOCK_SLACK = 300;
   /**
    * Characters of accepted mail that may wait to be handled: from one sender, and from all. A message counts for at
    * least 1000. More is left on the relay and read again later. Someone with nothing waiting always gets one in.
    */
   static readonly TODO_EACH = 500_000;
   static readonly TODO_ALL = 5_000_000;
-  /** A start takes up an unfinished message this often. After that it may be what ends the process each time. */
+  /** When the process has died this often just as a message was being handled, it is given up: it may be the cause. */
   static readonly TODO_TRIES = 3;
   /** Once one lookup relay has given all vouches, the others get this many seconds more. */
   static readonly OTHER_LOOKUPS_SECONDS = 10;
@@ -260,12 +277,12 @@ export class Member {
         return true;
       } },
       // An answer to an ask this recipient sent us: one stored entry, byte for byte (entries.ts answerAllowed), that
-      // matched the ask when it arrived, each entry once per ask.
+      // matched the ask when it arrived and has not expired, each entry once per ask.
       { name: 'answer', allows: (r, to) => {
         const askId = r.tags.length === 1 && r.tags[0]![0] === 'e' ? r.tags[0]![1]! : '';
         const a = this.st.answerable[askId], text = sha256Hex(r.content);
         if (r.pubkey !== this.pubkey || Math.abs(r.created_at - nowSeconds()) > RULE_CLOCK_SLACK) return false;
-        if (!a || a.from !== to || !a.matching.includes(text) || a.sent.includes(text) || !answerAllowed(r, askId, this.st.entries)) return false;
+        if (!a || a.from !== to || !a.matching.includes(text) || a.sent.includes(text) || !answerAllowed(r, askId, this.st.entries.filter(e => e.expires > nowSeconds()))) return false;
         a.sent.push(text);
         return true;
       } },
@@ -309,14 +326,41 @@ export class Member {
   }
 
   private load(): State {
-    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State; st.wrapInner ??= {}; st.acked ??= {}; st.todo ??= {}; st.answerable ??= {}; for (const a of Object.values(st.acked)) a.sent ??= 1 + a.reacks;
+    if (existsSync(this.statePath())) { const st = JSON.parse(readFileSync(this.statePath(), 'utf8')) as State, knowsTaken = st.acked !== undefined; st.wrapInner ??= {}; st.acked ??= {}; st.todo ??= {}; st.answerable ??= {}; for (const a of Object.values(st.acked)) a.sent ??= 1 + a.reacks;
       const { lastWrapAt } = st as { lastWrapAt?: number }; // one time for all relays, in states written before mailReadTo
       st.mailReadTo ??= lastWrapAt ? Object.fromEntries(this.cfg.inboxRelays.map(r => [r, lastWrapAt])) : {};
       delete (st as { lastWrapAt?: number }).lastWrapAt;
+      // Older code neither marked what it refused nor let wrongly dated mail come again. Known by what is missing: a
+      // message taken in is in `acked`, and one with a wrong date is not in `seenInner`.
+      for (const [id, w] of knowsTaken ? Object.entries(st.wrapInner) : []) {
+        if (w.kind === KIND.ACK || st.acked[w.inner]) continue;
+        if (st.seenInner[w.inner] === undefined) { delete st.seenWraps[id]; delete st.wrapInner[id]; } else if (w.kind !== KIND.KNOCK) w.refused = true;
+      }
       return st; }
     const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, todo: {}, answerable: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, mailReadTo: {}, contacts: [], entries: [], myAsks: {} };
     this.writeState(st);
     return st;
+  }
+
+  // A file of its own, because it is written before every hook: the whole state would take too long. It lists what is
+  // being handled, so that after a crash only that is suspected, and not everything that was still waiting.
+  private runningPath() { return join(this.cfg.dir, 'handling.json'); }
+
+  /** Without a flush: it has to outlive this process, not a power cut. If it can't be written, a crash just isn't counted. */
+  private noteRunning() {
+    if (this.surelyCurrent()) try { writeFileSync(this.runningPath(), JSON.stringify([...this.running])); } catch { /* */ }
+  }
+
+  /** At a start: count what the last process was handling when it died. */
+  private countCrash() {
+    let ids: unknown;
+    try { ids = JSON.parse(readFileSync(this.runningPath(), 'utf8')); } catch { return; }
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const t = typeof id === 'string' ? this.st.todo[id] : undefined;
+      if (t && ++t.tries >= Member.TODO_TRIES) { delete this.st.todo[id]; this.tell('handle_given_up', { id, from: t.sender, kind: t.rumor.kind }); }
+    }
+    this.noteRunning(); // empties the list, so that no crash is counted twice
+    void this.saved(); // no hook begins before this is done
   }
 
   private writeState(st: State = this.st) {
@@ -340,6 +384,7 @@ export class Member {
     const t = performance.now();
     this.writeState();
     this.saveMs = performance.now() - t;
+    this.noUnsaved = false;
     for (const w of this.unsaved.splice(0)) w(true);
   }
 
@@ -411,9 +456,10 @@ export class Member {
     // the tier-B limit), not every vouch on the relay (review 8 Dec #5). The author list grows as vouches arrive.
     this.vouchSub = this.pool.subscribe(this.cfg.discoveryRelays, () => [{ kinds: [KIND.VOUCH, KIND.UNVOUCH], authors: this.vouchAuthors() }], e => this.addVouch(e));
     this.vouchesKnown = !this.cfg.discoveryRelays.length;
-    const vouches = this.vouchesKnown ? Promise.resolve() : this.learnVouches();
+    this.vouches = this.vouchesKnown ? Promise.resolve() : this.learnVouches();
 
-    for (const id of Object.keys(this.st.todo)) this.takeUp(id, vouches);
+    this.countCrash();
+    for (const [id, t] of Object.entries(this.st.todo)) { this.log({ ev: 'handle_again', id, from: t.sender, tries: t.tries }); void this.handle(id); }
     for (const [id, a] of Object.entries(this.st.acked)) if (a.owed) void this.firstAck(id); // the home ended before this ack left
 
     // Mail: wraps addressed to us. The subscription is for new mail (`limit` 1: some relays read 0 as "no limit"); what
@@ -430,16 +476,18 @@ export class Member {
     }, (e, relay) => {
       if (this.incoming.length < Member.MAX_INCOMING) this.incoming.push({ e, relay, at: nowSeconds() }); else this.noRoom(relay);
       void this.pump();
-    }, relay => { void this.readStoredMail(relay, vouches); });
+    }, relay => { void this.readStoredMail(relay); });
 
     this.timers.push(setInterval(() => { void this.retryPending(); }, Math.max(5, Math.min(this.cfg.retrySeconds, 60)) * 1000));
+    this.timers.push(setInterval(() => { if (this.datesThatFit().length) this.judgeSoon(); this.oweAcks(); }, Member.LOOK_AGAIN_SECONDS * 1000));
     this.timers.push(setInterval(() => { try { this.prune(); } catch (err) { this.log({ ev: 'prune_error', err: String(err) }); } }, 3600_000));
     this.log({ ev: 'started', pubkey: this.pubkey, inbox: this.cfg.inboxRelays, pending: Object.keys(this.st.pending).length });
   }
 
   stop() {
     if (this.closed) return;
-    try { if (this.current()) this.save(); } finally { this.close(); }
+    this.running.clear(); // stopped, not died: nothing is to blame
+    try { if (this.current()) { this.save(); this.noteRunning(); } } finally { this.close(); }
     this.log({ ev: 'stopped' });
   }
 
@@ -483,7 +531,7 @@ export class Member {
     const c = this.catchUp.get(relay);
     if (!c) return;
     c.missed = true;
-    if (c.done) { c.done = false; void this.readStoredMail(relay, Promise.resolve()); }
+    if (c.done) { c.done = false; void this.readStoredMail(relay); }
   }
 
   /** Take in live mail, in the order it came. */
@@ -502,7 +550,7 @@ export class Member {
    * Read what a relay has stored, then note how far its mail was read. The note comes only when nothing is missing, so a
    * crash or a lost connection halfway means reading that part again, not losing it.
    */
-  private async readStoredMail(relay: string, vouches: Promise<void>): Promise<void> {
+  private async readStoredMail(relay: string): Promise<void> {
     const c = this.catchUp.get(relay);
     if (!c || c.reading) return;
     c.reading = true;
@@ -510,11 +558,12 @@ export class Member {
     for (let wait = 30; goOn(); wait = Math.min(2 * wait, 3600)) {
       const at = nowSeconds(), early = !this.vouchesKnown;
       c.missed = false;
-      for (let until: number | null = Infinity; until !== null && goOn();) {
+      for (let until: number | null = Infinity, wait = 30; until !== null && goOn();) {
+        const from: number = until;
         until = await this.pool.readBack(relay, this.mailFilter(c.since), async e => { void this.onWrap(e, relay); await this.breathe(); }, { until, goOn });
-        if (until !== null && goOn()) { this.log({ ev: 'catch_up_waits', relay }); await this.pause(30); }
+        if (until !== null && goOn()) { if (until < from) wait = 30; this.log({ ev: 'catch_up_waits', relay }); await this.pause(wait); wait = Math.min(2 * wait, 600); }
       }
-      await vouches;
+      await this.vouches;
       if (!goOn()) return;
       if (!c.missed) { c.reading = false; c.done = true; this.mailRead(relay, at); void this.saved(); break; }
       if (!early) await this.pause(wait); // until there may be room again
@@ -555,13 +604,13 @@ export class Member {
     }
   }
 
-  /** Someone may have become trusted: look again at the mail refused from them, a little later, as vouches come in groups. */
+  /** Someone may have become trusted, or a date may fit now: look again at that mail, a little later, as vouches come in groups. */
   private judgeSoon() {
     if (this.closed || !this.vouchSub) return;
     this.judging ??= setTimeout(() => { this.judging = null; void this.judgeAgain().catch(err => this.log({ ev: 'judge_error', err: String(err) })); }, 1000);
   }
 
-  /** Of refused mail only the ids are kept, so the relays are asked for it. It comes in through onWrap like any other. */
+  /** Of such mail only the ids are kept, so the relays are asked for it. It comes in through onWrap like any other. */
   private async judgeAgain(): Promise<void> {
     if (!this.vouchesKnown) return;
     const refused = () => {
@@ -569,13 +618,14 @@ export class Member {
       for (const e of this.vouchEvents.values()) for (const t of e.tags) if (t[0] === 'p' && t[1]) maybe.add(t[1]);
       return Object.entries(this.st.wrapInner).filter(([, w]) => w.refused && maybe.has(w.sender) && this.trusted(w.sender)).map(([id]) => id);
     };
-    const ids = refused();
+    const dated = this.datesThatFit(), ids = [...refused(), ...dated];
+    for (const id of dated) this.undated.delete(id); // once: if no relay has it now, a new connection may still bring it
     for (let i = 0; i < ids.length && !this.closed; i += 100) {
       const found = await this.pool.query(this.cfg.inboxRelays, { kinds: [1059], '#p': [this.pubkey], ids: ids.slice(i, i + 100) });
       for (const e of found) { void this.onWrap(e, this.cfg.inboxRelays[0]!); await this.breathe(); }
     }
     const left = refused().length;
-    if (left && left < ids.length) this.judgeSoon(); // a relay may give fewer than asked for
+    if (left && left < ids.length - dated.length) this.judgeSoon(); // a relay may give fewer than asked for
   }
 
   // ---- vouches -----------------------------------------------------------------------------
@@ -646,7 +696,7 @@ export class Member {
       this.save();
       return false;
     }
-    return this.deliver(to, rumor, track || p.by === 'approval', p.allowed, giveBack);
+    return this.deliver(to, rumor, track || rumor.kind !== KIND.ACK || p.by === 'approval', p.allowed, giveBack);
   }
 
   /** Give the owner's screen the card of a message just held. */
@@ -796,8 +846,9 @@ export class Member {
     const relays = deliveryPlan({ relays: inbox.length ? inbox : p.relays }, { copies: 3, failing: [...this.failing] });
     if (!relays.length) { this.log({ ev: 'no_inbox_yet', to: p.to, kind: p.kind, id: p.id, attempt: p.attempts }); return false; }
     p.relays = relays;
+    const { wrap } = p; // a later try may seal it anew while this one still waits for a connection: only one of the two may leave
     const mayLeave = () => {
-      if (!this.surelyCurrent() || !waiting()) return false;
+      if (!this.surelyCurrent() || !waiting() || p.wrap !== wrap) return false;
       if (!p.unsent) return true;
       // Connecting can take seconds: a value marked meanwhile stops the message here, and the next try puts it on a card.
       try { if (!this.approvals.privateKinds(p.unsent.rumor).every(k => p.unsent!.allowed.includes(k))) return false; } catch { return false; }
@@ -806,7 +857,7 @@ export class Member {
       try { this.save(); return true; } catch { p.unsent.tried = false; this.log({ ev: 'save_error', id: p.id }); return false; }
     };
     // Same wrap, same ids: a receiver that already has it simply re-acks.
-    const ok = this.published(p.attempts === 1 ? 'sent' : 'resent', { to: p.to, kind: p.kind, id: p.id, wrap: p.wrap.id, attempt: p.attempts }, await this.pool.publish(p.wrap, relays, mayLeave));
+    const ok = this.published(p.attempts === 1 ? 'sent' : 'resent', { to: p.to, kind: p.kind, id: p.id, wrap: wrap.id, attempt: p.attempts }, await this.pool.publish(p.wrap, relays, mayLeave));
     if (ok && p.unsent && waiting()) {
       delete p.unsent;
       try { this.save(); } catch { this.log({ ev: 'save_error', id: p.id }); } // it has left; the next save records it
@@ -868,21 +919,34 @@ export class Member {
   /** Re-ack an accepted message at most 3 times, at most every 10 minutes, and only inside the window. */
   private async maybeReack(id: string, sender: string, now: number) {
     const a = this.st.acked[id];
+    if (a?.owed && a.sender === sender && now - a.lastAck >= 600) return this.firstAck(id); // the sender still waits for it
     if (!a || a.sender !== sender || a.owed || a.reacks >= 3 || now - a.lastAck < 600 || now - a.first > this.cfg.windowSeconds) return;
     a.lastAck = now; a.reacks++;
     this.log({ ev: 'reack', to: sender, id, n: a.reacks });
-    await this.acks.run(sender, () => this.ack(id, sender));
+    await this.acks.run(sender, async () => { await this.ack(id, sender); });
   }
 
-  /** The ack of a message just accepted, or of one accepted before a restart. `owed` ends with the attempt: later ones are the sender's to ask for. */
+  /** The first ack of a message. If no relay takes it, it stays owed, and is tried again (oweAcks) while the window and ACKS_PER_MESSAGE allow. */
   private async firstAck(id: string) {
     const a = this.st.acked[id];
-    if (!a || !await this.saved()) return;
+    if (!a?.owed || this.acking.has(id)) return;
+    this.acking.add(id);
+    if (!await this.saved()) return;
     await this.acks.run(a.sender, async () => {
-      try { if (nowSeconds() - a.first <= this.cfg.windowSeconds) await this.ack(id, a.sender); } catch (err) { this.log({ ev: 'ack_error', id, err: String(err) }); }
+      const inTime = () => nowSeconds() - a.first <= this.cfg.windowSeconds && a.sent < Member.ACKS_PER_MESSAGE;
+      let left = false;
+      a.lastAck = nowSeconds();
+      try { left = inTime() && await this.ack(id, a.sender); } catch (err) { this.log({ ev: 'ack_error', id, err: String(err) }); }
+      this.acking.delete(id);
+      if (!left && inTime()) return;
       delete a.owed; // if stop() cut it short, this is no longer saved, and the next start sends it
       void this.saved();
     });
+  }
+
+  /** After longer and longer waits: there are only ACKS_PER_MESSAGE, and a relay can be away for hours. */
+  private oweAcks() {
+    for (const [id, a] of Object.entries(this.st.acked)) if (a.owed && nowSeconds() - a.lastAck >= this.cfg.retrySeconds * 5 ** Math.max(0, a.sent - 1)) void this.firstAck(id);
   }
 
   /** Whether this message may wait here to be handled (TODO_EACH, TODO_ALL). */
@@ -914,7 +978,7 @@ export class Member {
       return;
     }
     const before = this.st.wrapInner[e.id]?.refused ? this.st.wrapInner[e.id] : undefined;
-    if (before) delete this.st.seenInner[inner.id]; // vouched for since: handled as new
+    if (before && !this.st.acked[inner.id]) delete this.st.seenInner[inner.id]; // vouched for since: handled as new, unless another wrap of it was
     this.st.seenWraps[e.id] = now;
     const shapeOk = Number.isSafeInteger(inner.kind) && Number.isSafeInteger(inner.created_at) && typeof inner.content === 'string'
       && Array.isArray(inner.tags) && inner.tags.every(t => Array.isArray(t) && t.every(x => typeof x === 'string'));
@@ -928,8 +992,8 @@ export class Member {
       await Promise.all([this.noted(), this.maybeReack(inner.id, sender, now)]);
       return;
     }
-    if (inner.created_at < Math.max(now - this.cfg.replayTtlSeconds, this.st.forgotten ?? 0)) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'too old' }); return this.noted(); }
-    if (inner.created_at > now + 300) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'dated in the future' }); return this.noted(); }
+    if (inner.created_at < this.oldest()) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'too old' }); return this.notNow(e.id, sender, inner.created_at); }
+    if (inner.created_at > now + Member.CLOCK_SLACK) { this.log({ ev: 'drop', from: sender, id: inner.id, why: 'dated in the future' }); return this.notNow(e.id, sender, inner.created_at); }
 
     const { tier, reasons } = this.tierOf(sender), trusted = tier === 'A' || tier === 'B', size = Math.max(1000, JSON.stringify(inner).length);
     if (inner.kind !== KIND.KNOCK && trusted && !this.room(sender, size)) { // as if it had not come
@@ -950,33 +1014,52 @@ export class Member {
     await Promise.all([this.firstAck(inner.id), this.handle(inner.id)]);
   }
 
+  /** Messages dated before this are refused: whether they were handled already may be forgotten. */
+  private oldest(): number { return Math.max(nowSeconds() - this.cfg.replayTtlSeconds, this.st.forgotten ?? 0); }
+
+  /** The date is wrong for now, but it may be a clock that is wrong, so the wrap must not count as seen. judgeAgain() fetches it when the date fits; a new connection brings it too. */
+  private notNow(id: string, sender: string, at: number) {
+    delete this.st.seenWraps[id]; delete this.st.wrapInner[id];
+    if (this.undated.size < Member.MAX_UNDATED && this.trusted(sender)) this.undated.set(id, at);
+  }
+
+  private datesThatFit(): string[] {
+    const from = this.oldest(), to = nowSeconds() + Member.CLOCK_SLACK;
+    return [...this.undated].filter(([, at]) => at >= from && at <= to).map(([id]) => id);
+  }
+
   /** What was just put down is saved, together with whatever else comes in meanwhile. */
   private async noted(): Promise<void> { await this.saved(); }
 
-  /** Handle a message in `todo`, once it is on disk. It leaves `todo` when its hook is done or has failed. */
+  /**
+   * Handle a message in `todo`, once it is on disk. It leaves `todo` when its hook is done or has failed. One that was
+   * being handled when the process died is handled apart, one such message at a time: then only the one that is the
+   * cause is there the next time. A hook that began a while ago is no longer suspected, as it may just wait for the owner.
+   */
   private async handle(id: string): Promise<void> {
     const t = this.st.todo[id];
     if (!t || !await this.saved()) return;
-    await this.handling.run(t.sender, async () => {
-      const { rumor, sender, tier, knock } = t;
-      try {
-        if (this.closed) return;
-        if (knock) await this.hooks.onOther?.('knock', { from: sender, action: knock.action, tier, reasons: knock.reasons });
-        else if (rumor.kind === KIND.REQUEST) await this.onAskRumor(rumor, sender, tier);
-        else if (rumor.kind === KIND.OFFER) await this.onAnswerRumor(rumor, sender);
-        else await this.hooks.onOther?.('unknown_kind', { from: sender, kind: rumor.kind });
-      } catch (err) { if (!this.closed) this.log({ ev: 'handle_error', id, err: String(err).slice(0, 300) }); }
+    if (!this.st.contacts.includes(t.sender)) await this.vouches;
+    const over = () => { if (this.running.delete(id)) this.noteRunning(); };
+    await this.handling.run(t.tries ? 'after a crash' : t.sender, async () => {
+      if (this.closed) return;
+      const { rumor, sender, knock } = t;
+      // Trust may have ended since the message came. A knock needs none: the gate let it in.
+      const tier = knock ? t.tier : this.tierOf(sender).tier;
+      if (!knock && tier !== 'A' && tier !== 'B') this.log({ ev: 'drop', from: sender, id, why: 'no longer trusted' });
+      else {
+        this.running.add(id); this.noteRunning();
+        try {
+          if (knock) await this.hooks.onOther?.('knock', { from: sender, action: knock.action, tier, reasons: knock.reasons });
+          else if (rumor.kind === KIND.REQUEST) await this.onAskRumor(rumor, sender, tier);
+          else if (rumor.kind === KIND.OFFER) await this.onAnswerRumor(rumor, sender);
+          else await this.hooks.onOther?.('unknown_kind', { from: sender, kind: rumor.kind });
+        } catch (err) { if (!this.closed) this.log({ ev: 'handle_error', id, err: String(err).slice(0, 300) }); }
+        over();
+      }
       delete this.st.todo[id]; // if stop() cut it short, this is no longer saved, and the next start does it
       void this.saved();
-    });
-  }
-
-  /** At the start: a message that was not finished. Unless it is a contact's, the vouches must be known first, as they say how far to trust it. */
-  private takeUp(id: string, vouches: Promise<void>) {
-    const t = this.st.todo[id]!;
-    if (++t.tries > Member.TODO_TRIES) { this.log({ ev: 'handle_given_up', id, from: t.sender }); delete this.st.todo[id]; return; }
-    this.log({ ev: 'handle_again', id, from: t.sender });
-    void (this.st.contacts.includes(t.sender) ? Promise.resolve() : vouches).then(() => this.handle(id));
+    }, over);
   }
 
   private onAck(inner: Rumor, sender: string) {
@@ -989,9 +1072,9 @@ export class Member {
     this.log({ ev: 'acked', to: p.to, id: p.id, kind: p.kind, afterS: nowSeconds() - p.first, attempts: p.attempts });
   }
 
-  private async ack(id: string, to: string) {
+  private async ack(id: string, to: string): Promise<boolean> {
     const r = makeRumor({ kind: KIND.ACK, created_at: nowSeconds(), tags: [['e', id]], content: '' }, this.pubkey);
-    await this.send(to, r, { track: false });
+    return this.send(to, r, { track: false });
   }
 
   private async onAskRumor(inner: Rumor, sender: string, tier: Tier) {
@@ -1015,6 +1098,7 @@ export class Member {
     for (const e of chosen) {
       const text = sha256Hex(entryText(e));
       if (sent.includes(text)) continue; // before the crash
+      if (this.tierOf(sender).tier !== 'A') { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'no longer trusted' }); return; } // choosing can take long
       const at = nowSeconds(); // choosing can take long: an answer is dated when it is sent, not when the ask came
       if (e.expires <= at) { this.log({ ev: 'ask_not_answered', from: sender, id: inner.id, why: 'the entry expired meanwhile' }); continue; }
       const r = answerRumor(inner.id, e, this.pubkey, at);
@@ -1083,7 +1167,7 @@ export class Member {
   approve(token: unknown, yes: unknown): string {
     if (yes === false) this.takeBack(token);
     const s = this.approvals.answer(token, yes);
-    this.saveAnswer();
+    this.saveAnswer(s === 'no');
     this.log({ ev: 'approval_answer', state: s }); // never the token: an agent on this computer may read the log
     return s;
   }
@@ -1091,11 +1175,20 @@ export class Member {
   /** What a no did, kept until it is saved. */
   private untold: (() => void)[] = [];
 
-  /** Save, then tell the owner what a no did. If the save fails the no holds in memory, and is told after the next answer that is saved. */
-  private saveAnswer() {
-    this.save();
-    for (const tell of this.untold.splice(0)) tell();
+  /** Save, then tell the owner what a no did. If the save fails it throws, the answer holds in memory, and it is saved again until that works; only then the owner is told. */
+  private saveAnswer(no: boolean) {
+    const tell = () => { for (const t of this.untold.splice(0)) t(); };
+    try { this.save(); } catch (err) {
+      this.noUnsaved ||= no;
+      void this.saved().then(ok => { if (ok) tell(); }); // tried again until it works
+      throw err;
+    }
+    tell();
   }
+
+  /** The owner said no and it is not on disk yet. If the process ends before a save works, that no is forgotten. */
+  noAtRisk(): boolean { return this.noUnsaved; }
+  private noUnsaved = false;
 
   /**
    * The no to a message that may already be on its way, by this approval or by another one of the same message: judge
@@ -1162,7 +1255,7 @@ export class Member {
   allowPrivate(token: unknown, yes: unknown): string {
     if (yes === false) { this.takeBack(token); this.takeBack(token, true); }
     const s = this.withCards(() => this.approvals.allowPrivate(token, yes));
-    this.saveAnswer();
+    this.saveAnswer(s === 'no');
     this.log({ ev: 'private_answer', state: s });
     return s;
   }
@@ -1203,12 +1296,28 @@ export class Member {
 
   // ---- upkeep ------------------------------------------------------------------------------
 
+  /**
+   * How far time has certainly come, for forgetting things. If the clock is ahead, forgetting by it would drop ids that
+   * are still needed and then refuse all mail until real time has caught up. So this goes on by the time this process
+   * has run, and at most one day for the time it was off. Being a day too far does no harm, as ids are kept two days
+   * longer than the replay window; being behind only keeps things longer.
+   */
+  private cleanUpTime(): number {
+    const now = nowSeconds(), ran = (performance.now() - (this.cleaned ?? this.opened)) / 1000;
+    const from = this.st.cleanedTo ?? Object.values(this.st.seenWraps).reduce((t, at) => Math.max(t, at), 0);
+    const to = from ? Math.min(now, Math.floor(from + ran) + (this.cleaned === null ? 86400 : 0)) : now;
+    this.cleaned = performance.now();
+    return this.st.cleanedTo = to;
+  }
+
   prune() {
-    const now = nowSeconds();
+    const now = this.cleanUpTime();
     const keep = this.cfg.replayTtlSeconds + 2 * 86400;
-    // A message can be dated up to 300 s after it was seen. This only ever refuses more than the window itself does once the window is made longer.
-    this.st.forgotten = Math.max(this.st.forgotten ?? 0, now - keep + 300);
-    for (const m of [this.st.seenWraps, this.st.seenInner]) for (const [k, at] of Object.entries(m)) if (at < now - keep) delete m[k];
+    for (const [k, at] of Object.entries(this.st.seenWraps)) if (at < now - keep) delete this.st.seenWraps[k];
+    for (const [k, at] of Object.entries(this.st.seenInner)) if (at < now - keep) {
+      delete this.st.seenInner[k];
+      this.st.forgotten = Math.max(this.st.forgotten ?? 0, at + Member.CLOCK_SLACK + 1); // a message can be dated that much later than it was seen
+    }
     for (const k of Object.keys(this.st.wrapInner)) if (this.st.seenWraps[k] === undefined) delete this.st.wrapInner[k];
     for (const [k, a] of Object.entries(this.st.acked)) if (a.first < now - keep) delete this.st.acked[k];
     // Delivery records and our own asks: kept a week past their window (review 8 Dec #12).
@@ -1219,7 +1328,8 @@ export class Member {
     for (const [k, t] of this.askTimes) if (!t.some(x => x > now - 86400)) this.askTimes.delete(k);
     for (const [k, a] of Object.entries(this.st.answerable)) if (a.at < now - 86400 && !this.st.todo[k]) delete this.st.answerable[k];
     const ids = () => new Set(this.approvals.saved().map(a => a.rumor.id)), before = ids();
-    this.approvals.prune(2 * this.cfg.windowSeconds + 7 * 86400); // longer than a copy can wait, so that a no still finds it
+    // Longer than a copy can wait, and never while one still may leave (the window may have been longer when it was sealed): a no must find it.
+    this.approvals.prune(2 * this.cfg.windowSeconds + 7 * 86400 + nowSeconds() - now, new Set(Object.values({ ...this.st.pending, ...this.st.aside }).map(p => p.id)));
     // What became of a message is kept as long as its approval and no longer: without it the home could not say where the
     // message is, and without the approval not who let it go.
     const after = ids();

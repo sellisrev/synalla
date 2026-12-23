@@ -233,7 +233,7 @@ export class RelayPool {
       this.open.add(end);
       this.subs.set(id, { id, relays: new Set([relay]), filters: () => [filter], onClosed: end, onEose: () => done(true), onEvent: e => {
         out.set(e.id, e);
-        chars += typeof e.content === 'string' ? e.content.length : 0;
+        chars += JSON.stringify(e).length;
         clearTimeout(quiet); quiet = setTimeout(end, timeoutMs);
         if (out.size >= RelayPool.PAGE_EVENTS || chars >= RelayPool.PAGE_CHARS) end();
       } });
@@ -271,8 +271,9 @@ export class RelayPool {
       if (!answered) {
         // Cut off: which part is missing is not known, as the order of arrival proves nothing. Ask for fewer from the
         // same place; an answer that ends is what allows going on.
-        if (!page.length || limit === 1) return until;
-        limit = Math.max(1, page.length >> 1);
+        // A relay that sends far more than that ignores the limit: the caller pauses. A few more are only new ones slipped in.
+        if (!page.length || limit === 1 || (limit && page.length > 2 * limit)) return until;
+        limit = Math.max(1, Math.min(page.length, limit || Infinity) >> 1);
         continue;
       }
       if (!page.length) return null;

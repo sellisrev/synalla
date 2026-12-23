@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { Member } from '../src/member.ts';
 import { generateSecretKey, getPublicKey, nowSeconds } from '../../../src/event.ts';
 import { giftWrap, makeRumor, unwrap, getConversationKey } from '../../../src/seal.ts';
-import { askRumor } from '../../../src/entries.ts';
+import { askRumor, answerRumor } from '../../../src/entries.ts';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'sending-'));
 function mk({ dir = folder(), hooks = {}, ...cfg } = {}) {
@@ -257,6 +257,38 @@ test('a no whose save fails holds, and the owner is told once it is saved', asyn
   assert.equal(m.approve(token, false), 'no'); assert.deepEqual(other.map(d => d.stopped), [[a.pk]]); assert.equal(out.length, 0); m.pool.close();
 });
 
+test('a no whose save fails is saved by itself as soon as that works, and until then the home says that it is at risk', async () => {
+  const other = [], { m, dir } = mk({ hooks: { onOther: (w, d) => other.push(d) } }), a = peer(), { token } = approved(m, a.pk);
+  m.inboxOf = async () => []; await m.sendApproved(token); const save = m.save; m.save = () => { throw new Error('ENOSPC'); };
+  assert.equal(m.noAtRisk(), false); assert.throws(() => m.approve(token, false), /ENOSPC/); assert.equal(m.noAtRisk(), true); m.save = save;
+  for (let i = 0; i < 1000 && !other.length; i++) await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(other.map(d => d.stopped), [[a.pk]]); assert.equal(m.noAtRisk(), false);
+  const b = mk({ dir: crash(dir) }); due(b.m); await b.m.retryPending(); assert.equal(await b.m.sendApproved(token), null); assert.equal(b.out.length, 0); m.pool.close(); b.m.pool.close();
+});
+
+test('an approval is kept while a copy of its message may still leave, also when the window was made shorter since', () => shifted(async later => {
+  const day = 86400, one = mk({ windowSeconds: 60 * day }), a = peer(), { token, r } = approved(one.m, a.pk), other = [];
+  one.m.inboxOf = async () => []; await one.m.sendApproved(token); one.m.stop();
+  const b = mk({ dir: one.dir, windowSeconds: 3600, hooks: { onOther: (w, d) => other.push(d) } }); later(20 * day); b.m.prune();
+  assert.ok(b.m.st.pending[`${r.id}:${a.pk}`]); assert.equal(b.m.approve(token, false), 'no'); assert.deepEqual(other.at(-1).stopped, [a.pk]);
+  later(20 * day); b.m.prune(); assert.equal(b.m.approvals.saved().length, 0); b.m.pool.close();
+}));
+
+test('only acks go out untracked; an answer the host sends itself is checked for expiry', () => shifted(async later => {
+  const { m, out } = mk({ hooks: { onAsk: () => [] } }), a = peer(), e = entry({ expires: nowSeconds() + 3000 }), ask = askRumor(askOf(), a.pk); m.setContacts([a.pk]); m.setEntries([e]);
+  await receive(m, a, ask); const n = out.length, r = answerRumor(ask.id, e, m.pubkey, nowSeconds());
+  later(4000); assert.equal(await m.send(a.pk, makeRumor({ ...r, created_at: nowSeconds() }, m.pubkey)), false); assert.equal(out.length, n);
+  later(-4000); assert.ok(await m.send(a.pk, r, { track: false })); assert.ok(m.st.pending[`${r.id}:${a.pk}`]); m.pool.close();
+}));
+
+test('a message sealed anew while the first try still waits for a connection leaves once, not as two wraps', () => shifted(async later => {
+  const { m, out } = mk(), a = peer(), { token } = approved(m, a.pk), { publish } = m.pool, gate = defer(), begun = defer();
+  m.pool.publish = async (...x) => { begun.go(); await gate.wait; return publish(...x); };
+  const first = m.sendApproved(token); await begun.wait; m.pool.publish = publish;
+  later(48 * 3600 / 2 + 60); const p = Object.values(m.st.pending)[0], was = p.wrap; p.last = 0; p.sealed = p.first = 0; await m.retryPending();
+  assert.notEqual(p.wrap, was); gate.go(); await first; assert.deepEqual([...new Set(out.map(w => w.id))], [p.wrap.id]); m.pool.close();
+}));
+
 test('a value marked while a relay is still connecting stops the message; two messages with the same text get a card each', async () => {
   let list = []; const { m, out } = mk({ hooks: { privateValues: () => list } }), a = peer(), publish = m.pool.publish;
   const one = approved(m, a.pk, note(m, 'Zieglergasse 41')), two = approved(m, a.pk, makeRumor({ kind: 14, created_at: nowSeconds() - 5, tags: [], content: 'Zieglergasse 41' }, m.pubkey));
@@ -315,7 +347,7 @@ const entry = (o = {}) => ({ v: 'circle/1', id: 'pump', type: 'lend', topic: 'bi
 const receive = async (m, p, r) => { await m.onWrap(giftWrap(r, p.sk, m.pubkey), 'r'); return r; };
 const got = (out, p, kind) => out.map(w => unwrap(w, p.sk).inner).filter(r => r.kind === kind);
 /** Run `f` with the clock `seconds` ahead of now, more so each time later() is called. */
-async function shifted(f) { const real = Date.now; let by = 0; Date.now = () => real() + by * 1000; try { await f(s => { by += s; }); } finally { Date.now = real; } }
+async function shifted(f) { const real = Date.now, ran = performance.now; let by = 0; Date.now = () => real() + by * 1000; performance.now = () => ran.call(performance) + by * 1000; try { await f(s => { by += s; }); } finally { Date.now = real; performance.now = ran; } }
 
 test('changing a message after send() was called changes nothing: the approved text goes out, for acks too', async () => {
   const { m, out } = mk(), a = peer(), r = makeRumor({ kind: 14, created_at: nowSeconds(), tags: [['e', 'x']], content: 'hello' }, m.pubkey);
