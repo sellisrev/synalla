@@ -629,7 +629,7 @@ test('messages that were being handled at a crash are handled one at a time afte
   await b.m.start(); await until(() => begun.length); assert.ok(Object.values(b.m.st.todo).every(t => t.tries === 1));
   void b.m.onWrap(mail(z, to), IN); await until(() => begun.includes(z.pk)); assert.deepEqual(begun, [x.pk, z.pk]);
   const last = crash(b.dir), st = onDisk(last); for (const t of Object.values(st.todo)) t.tries = 2; writeFileSync(join(last, 'state.json'), JSON.stringify(st));
-  writeFileSync(join(last, 'handling.json'), JSON.stringify(Object.keys(st.todo))); const c = mk({ dir: last }); await c.m.start();
+  writeFileSync(join(last, 'handling.json'), JSON.stringify(Object.keys(st.todo))); relay(IN, { refuse: true }); /* or reading mail would save too */ const c = mk({ dir: last }); await c.m.start();
   await until(() => !Object.keys(onDisk(last).todo).length); assert.deepEqual(c.got, [], 'given up, and that is saved');
 });
 
