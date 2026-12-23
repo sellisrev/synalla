@@ -46,13 +46,23 @@ This code is a reference for the rules, tested on synthetic data. It is not read
 | Up to four acks per message | The home sends the first and at most three more. Other code in the same process can use them up |
 | Saving takes longer as the home fills up | The whole state is written to disk at each step of a send. With 40 very long messages (39,000 characters each) in it, one send took about half a second |
 
-## Receiving (`packages/net/src/member.ts`, `relay_pool.ts`)
+## Receiving (`packages/net/src/member.ts`, `relay_pool.ts`, `lane.ts`)
 | Limit | What it means |
 |---|---|
-| Mail from someone who isn't a contact waits until a relay has given the vouches | Vouches are not kept on disk. If no lookup relay answers, such mail waits, and nothing is refused or lost |
-| One relay's vouches are enough to begin | If that relay lacks a vouch, the mail is refused, and taken only if a relay delivers it again after the vouch is known, for instance at the next connection |
-| At most 100 pages of stored mail per relay and connection | Someone who fills a relay with tens of thousands of wraps for one member can hide older mail there. Other inbox relays are not affected |
-| A second with more wraps than a relay gives at once | What the relay leaves out of that one second is not read. Wraps are dated at random over two days, so this takes someone doing it on purpose |
+| Mail from someone who isn't a contact waits for the vouches | Vouches are not kept on disk. Until a lookup relay has given them such mail waits, however long that takes, and then neither the sender nor the owner is told |
+| One relay's vouches are enough to begin | Once one lookup relay has given all it has, the others get ten more seconds. Mail refused because a vouch was missing is fetched again when the vouch comes, if an inbox relay still has it |
+| Vouches: at most 100 pages per relay and round | Someone in the circle who publishes more than about 75 times as many vouches as a relay gives at once can hide older ones. Mail that depends on those is refused |
+| Mail can be hidden within one second | A relay gives only so many wraps per answer (often 500) and can't be asked for the rest of a single second. That many wraps with the same date hide others with that date, and later mail doesn't bring them back. Dates are random over two days, so to hide one message for sure takes that many wraps for each of 172,800 seconds |
+| Mail can be hidden while an answer is being sent | Only on relays that also send what is published meanwhile. It takes more old-dated wraps than a third of the answer, all published while that one answer is on its way: 168 for an answer of 500, but 8 for one of 20 |
+| Many wraps slow the reading down | Everything a relay has stored is read, in one connection, before its mail counts as read. If the connection never lasts that long, the newest mail is read again each time and the oldest is not reached |
+| A relay that sends more than 5000 events, 20 million characters or 30 seconds in one answer | It is asked for fewer. If it ignores that, its older mail is not reached and doesn't count as read |
+| Wraps from strangers take space | Each one that opens is remembered for twelve days, with about 500 characters in the state file. There is no limit on their number |
+| 16 acks and 16 messages in hand at once | One person's are handled one after another, and people take turns. One that takes more than 30 seconds gives up its place and goes on. Many people in the circle acting together, each with a dead relay, can still delay others: about 16 seconds for every 16 of them |
+| Accepted mail that waits to be handled is limited | 500,000 characters from one sender and 5 million in all (a message counts for at least 1000). The rest stays on the relay and is read again after 30 seconds, then after longer pauses of up to an hour. A sender with nothing waiting always gets one message in |
+| After a crash a message can be shown twice | A message is handled again if the home ended before it was done, so `onAsk`, `onAnswer` and `onOther` can be called twice for it. An entry is never sent twice for one ask. An ack can be, within the four per message |
+| A message is given up after three unfinished starts | Otherwise one that ends the process each time would keep the home from ever running. It is in the log as `handle_given_up` |
+| Sender and recipient should use the same window | A home looks back two days and three of its own windows before the time up to which it had read. A sender with a longer window can deliver a wrap older than that |
+| A clock that was ahead for over an hour | The hourly clean-up then forgets which messages were seen and refuses all dated before that time, so mail is refused until the real time has caught up |
 
 ## Private values (`src/private_values.ts`)
 | Limit | What it means |

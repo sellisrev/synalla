@@ -880,8 +880,7 @@ export class Member {
     if (!a || !await this.saved()) return;
     await this.acks.run(a.sender, async () => {
       try { if (nowSeconds() - a.first <= this.cfg.windowSeconds) await this.ack(id, a.sender); } catch (err) { this.log({ ev: 'ack_error', id, err: String(err) }); }
-      if (this.closed) return; // it may not have left: the next start sends it
-      delete a.owed;
+      delete a.owed; // if stop() cut it short, this is no longer saved, and the next start sends it
       void this.saved();
     });
   }
@@ -967,8 +966,7 @@ export class Member {
         else if (rumor.kind === KIND.OFFER) await this.onAnswerRumor(rumor, sender);
         else await this.hooks.onOther?.('unknown_kind', { from: sender, kind: rumor.kind });
       } catch (err) { if (!this.closed) this.log({ ev: 'handle_error', id, err: String(err).slice(0, 300) }); }
-      if (this.closed) return; // it may have been cut short: the next start does it
-      delete this.st.todo[id];
+      delete this.st.todo[id]; // if stop() cut it short, this is no longer saved, and the next start does it
       void this.saved();
     });
   }

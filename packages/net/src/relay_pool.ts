@@ -253,9 +253,8 @@ export class RelayPool {
    * everything between would be skipped. Instead:
    *   - Go on from the date a quarter into the answer, counted from its oldest event. As long as no more than that
    *     quarter was slipped in, at least one event at or before that date came from the relay's own list.
-   *   - If that is no step (most of the answer is from one second), go on from the oldest event that came twice: an
-   *     event is published once, so it was slipped into at most one of the two answers.
-   *   - If that is no step either, and at most a quarter is new, the relay has no more to give from this second: pass it.
+   *   - If that is still the second this answer started from, pass it. Either older events of the relay's own came too,
+   *     and then that second is complete, or it alone fills an answer, and the relay gives no more of it.
    */
   async readBack(relay: string, filter: Filter, each: (e: NostrEvent) => void | Promise<void>, { until = Infinity, goOn = () => true, timeoutMs = 8000 }: { until?: number; goOn?: () => boolean; timeoutMs?: number } = {}): Promise<number | null> {
     const since = typeof filter.since === 'number' ? filter.since : 0;
@@ -264,12 +263,11 @@ export class RelayPool {
     const read = async (f: Filter) => {
       const { events, answered } = await this.stored(relay, f, timeoutMs);
       const page = events.filter(e => Number.isSafeInteger(e.created_at) && e.created_at <= until);
-      const fresh = page.filter(e => !known.has(e.id));
-      for (const e of fresh) { known.set(e.id, e.created_at); await each(e); }
-      return { page, fresh: new Set(fresh), answered };
+      for (const e of page) if (!known.has(e.id)) { known.set(e.id, e.created_at); await each(e); }
+      return { page, answered };
     };
     while (goOn()) {
-      const { page, fresh, answered } = await read({ ...filter, ...(Number.isFinite(until) ? { until } : {}), ...(limit ? { limit } : {}) });
+      const { page, answered } = await read({ ...filter, ...(Number.isFinite(until) ? { until } : {}), ...(limit ? { limit } : {}) });
       if (!answered) {
         // Cut off: which part is missing is not known, as the order of arrival proves nothing. Ask for fewer from the
         // same place; an answer that ends is what allows going on.
@@ -279,10 +277,9 @@ export class RelayPool {
       }
       if (!page.length) return null;
       const dates = page.map(e => e.created_at).sort((a, b) => a - b);
-      let next = dates[Math.min(Math.ceil(dates.length / 4), dates.length - 1)]!;
-      if (next >= until) next = page.reduce((t, e) => (fresh.has(e) ? t : Math.min(t, e.created_at)), until);
+      const next = dates[Math.min(Math.ceil(dates.length / 4), dates.length - 1)]!;
       if (next < until) until = next;
-      else if (fresh.size <= page.length / 4) {
+      else {
         if (limit) { // our own smaller limit must not hide part of it
           const { page: all, answered: ended } = await read({ ...filter, since: until, until });
           if (!ended && !all.length) return until;

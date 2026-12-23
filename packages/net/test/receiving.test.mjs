@@ -17,7 +17,7 @@ import { generateSecretKey, getPublicKey, nowSeconds, signEvent } from '../../..
 import { giftWrap, makeRumor, encrypt, getConversationKey, unwrap } from '../../../src/seal.ts';
 import { createVouch } from '../../../src/vouch.ts';
 import { KIND } from '../../../src/kinds.ts';
-import { askRumor, entryText } from '../../../src/entries.ts';
+import { askRumor, answerRumor } from '../../../src/entries.ts';
 
 const relays = new Map();
 /**
@@ -276,6 +276,14 @@ test('a time noted while the clock was ahead is dropped, at a start and while ru
   assert.ok(a.m.st.mailReadTo[IN] <= nowSeconds());
 });
 
+test('a clock put back while stored mail is read: the time noted is not later than now, and it is saved', async t => {
+  relay(IN); relay(LOOK); const { m, dir } = mk(), { now: clock } = Date, { readBack } = m.pool; t.after(() => { Date.now = clock; });
+  m.pool.readBack = async (...x) => { const end = await readBack.apply(m.pool, x); if (x[0] === IN) Date.now = clock; return end; };
+  Date.now = () => clock() + 3 * DAY * 1000;
+  await m.start(); await until(() => onDisk(dir).mailReadTo[IN]);
+  assert.ok(m.st.mailReadTo[IN] <= nowSeconds());
+});
+
 test('new mail moves the time noted', async () => {
   const inbox = relay(IN); relay(LOOK);
   const friend = peer(), { m, got } = mk({ contacts: [friend.pk] });
@@ -421,6 +429,7 @@ test('one slow lookup relay does not hold up the mail, and what it brings later 
   m.pool.publish = async () => []; await m.start();
   await until(() => events().some(e => e.ev === 'refused' && e.from === theirs.pk));
   assert.ok(performance.now() - t < 7000, 'not only after the slow one was given up');
+  await until(() => !m.judging && m.catchUp.get(IN).done); // what is judged now is judged because of the vouch
   slow.mute = false; slow.drop();
   await until(() => got.includes(theirs.pk));
 }));
@@ -437,10 +446,23 @@ test('lookup relays that don\'t answer are not taken as having no vouches; acks 
   look.refuse = false; await until(() => got.length === 1);
 });
 
+test('a lookup relay with no end of vouches is read only so far, and then mail is judged', () => having(Member, { VOUCH_PAGES: 3 }, async () => {
+  const inbox = relay(IN), look = relay(LOOK, { limit: 4 }), friend = peer(), { m, got } = mk({ contacts: [friend.pk] });
+  for (let i = 0; i < 60; i++) look.stored.push({ id: 'v' + i, kind: KIND.VOUCH, created_at: 1000 - i, pubkey: friend.pk, tags: [], content: '' });
+  inbox.stored.push(mail(friend, m.pubkey));
+  await m.start(); await until(() => m.vouchesKnown && got.length === 1);
+  assert.equal(look.requests.filter(f => f.kinds[0] === KIND.VOUCH).length, 4, 'the subscription and three pages');
+}));
+
+test('a relay that is no longer an inbox relay is forgotten: if it comes back, its mail is read from further back', async () => {
+  relay(IN); relay(LOOK); const { m } = mk(); m.st.mailReadTo = { 'wss://gone.example': 1700000000 };
+  await m.start(); await until(() => m.st.mailReadTo[IN]); assert.deepEqual(Object.keys(m.st.mailReadTo), [IN]);
+});
+
 test('mail refused from someone who becomes a contact is fetched and taken', async () => {
   const inbox = relay(IN); relay(LOOK);
   const late = peer(), { m, got, events } = mk(); inbox.stored.push(mail(late, m.pubkey), mail(late, m.pubkey));
-  await m.start(); await until(() => events().filter(e => e.ev === 'refused').length === 2);
+  await m.start(); await until(() => events().filter(e => e.ev === 'refused').length === 2 && !m.judging && m.catchUp.get(IN).done);
   m.setContacts([late.pk]); await until(() => got.length === 2);
   assert.ok(Object.values(m.st.wrapInner).every(w => !w.refused));
 });
@@ -467,6 +489,18 @@ test('one save covers many messages, no ack leaves before its message is on disk
   await until(() => m.vouchesKnown); const every = setInterval(() => { if (m.waitingMail.size) ticks++; }, 1);
   await until(() => acks === N); clearInterval(every);
   assert.equal(early, 0); assert.ok(saves <= N / 2, `${saves} saves`); assert.ok(ticks >= 2, `${ticks} ticks`);
+});
+
+test('a hook runs only once its message is on disk, and an entry once per ask by the rule itself', async () => {
+  const friend = peer(), { m, dir } = answering({ contacts: [friend.pk] }), e = pump(); m.setEntries([e]); let saved;
+  const r = askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds() }, friend.pk);
+  m.hooks.onAsk = (_a, _f, c) => { saved = onDisk(dir).todo[r.id]; return c; };
+  await m.onWrap(giftWrap(r, friend.sk, m.pubkey), IN); assert.ok(saved);
+  assert.equal(m.rules.find(x => x.name === 'answer').allows(answerRumor(r.id, e, m.pubkey, nowSeconds()), friend.pk), false);
+});
+
+test('saves are spaced by how long one takes', async () => {
+  const { m } = mk(); m.saveMs = 50; const t = performance.now(); await m.saved(); assert.ok(performance.now() - t > 450);
 });
 
 test('while saving fails no ack leaves; both follow once it works', async () => {
@@ -527,6 +561,7 @@ test('a crash at any moment: the ask is answered exactly once, and acked', async
     await b.m.retryPending();
     const all = [...before, ...b.out];
     assert.equal(ids(all, KIND.OFFER).size, 1); assert.ok(ids(all, KIND.ACK).size >= 1);
+    assert.ok(!b.events().some(e => e.ev === 'send_refused'), 'not even tried again');
     b.m.stop();
   }
   assert.ok(again > 2);
