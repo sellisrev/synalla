@@ -203,6 +203,10 @@ export class Member {
   /** Mail from people we trust that the clock (ours or theirs) made look too old or too new: wrap id -> date of the message. In memory only, as such a wrap doesn't count as seen. */
   private undated = new Map<string, number>();
   private acking = new Set<string>();
+  /** Messages in `todo` whose sender was not trusted when their turn came: they wait for that to change (judgeAgain), or for prune(). */
+  private parked = new Set<string>();
+  /** Wraps of strangers with a date that doesn't fit: not opened again at every delivery. Emptied hourly, as the clock may have been wrong. */
+  private strangeDates = new Set<string>();
   /** When the last clean-up was, by the clock that only goes forward; null before the first. */
   private cleaned: number | null = null;
   private readonly opened = performance.now();
@@ -336,8 +340,9 @@ export class Member {
         if (w.kind === KIND.ACK || st.acked[w.inner]) continue;
         if (st.seenInner[w.inner] === undefined) { delete st.seenWraps[id]; delete st.wrapInner[id]; } else if (w.kind !== KIND.KNOCK) w.refused = true;
       }
+      st.cleanedTo ??= Object.values(st.seenWraps).reduce((t, at) => Math.max(t, at), 0) || nowSeconds(); // before any new mail, which a wrong clock would date
       return st; }
-    const st: State = { version: 1, sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, todo: {}, answerable: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, mailReadTo: {}, contacts: [], entries: [], myAsks: {} };
+    const st: State = { version: 1, cleanedTo: nowSeconds(), sk: generateSecretKey(), seenWraps: {}, wrapInner: {}, acked: {}, todo: {}, answerable: {}, seenInner: {}, pending: {}, delivered: {}, failed: {}, mailReadTo: {}, contacts: [], entries: [], myAsks: {} };
     this.writeState(st);
     return st;
   }
@@ -353,14 +358,15 @@ export class Member {
 
   /** At a start: count what the last process was handling when it died. */
   private countCrash() {
-    let ids: unknown;
+    let ids: unknown; const givenUp: { id: string; from: string; kind: number }[] = [];
     try { ids = JSON.parse(readFileSync(this.runningPath(), 'utf8')); } catch { return; }
     for (const id of Array.isArray(ids) ? ids : []) {
       const t = typeof id === 'string' ? this.st.todo[id] : undefined;
-      if (t && ++t.tries >= Member.TODO_TRIES) { delete this.st.todo[id]; this.tell('handle_given_up', { id, from: t.sender, kind: t.rumor.kind }); }
+      if (t && ++t.tries >= Member.TODO_TRIES) { delete this.st.todo[id]; givenUp.push({ id, from: t.sender, kind: t.rumor.kind }); }
     }
     this.noteRunning(); // empties the list, so that no crash is counted twice
-    void this.saved(); // no hook begins before this is done
+    // No hook begins before this is done, not even the one told here: should it end the process too, the next start is past this.
+    void this.saved().then(ok => { if (ok) for (const g of givenUp) this.tell('handle_given_up', g); });
   }
 
   private writeState(st: State = this.st) {
@@ -487,7 +493,7 @@ export class Member {
   stop() {
     if (this.closed) return;
     this.running.clear(); // stopped, not died: nothing is to blame
-    try { if (this.current()) { this.save(); this.noteRunning(); } } finally { this.close(); }
+    try { if (this.current()) { this.noteRunning(); this.save(); } } finally { this.close(); }
     this.log({ ev: 'stopped' });
   }
 
@@ -613,6 +619,7 @@ export class Member {
   /** Of such mail only the ids are kept, so the relays are asked for it. It comes in through onWrap like any other. */
   private async judgeAgain(): Promise<void> {
     if (!this.vouchesKnown) return;
+    for (const id of this.parked) if (this.trusted(this.st.todo[id]!.sender)) { this.parked.delete(id); void this.handle(id); }
     const refused = () => {
       const maybe = new Set(this.st.contacts); // cheap to know, unlike trusted(); strangers can be many
       for (const e of this.vouchEvents.values()) for (const t of e.tags) if (t[0] === 'p' && t[1]) maybe.add(t[1]);
@@ -958,7 +965,7 @@ export class Member {
 
   private async receive(e: NostrEvent, relay: string): Promise<void> {
     const now = nowSeconds();
-    if (this.closed || typeof e?.id !== 'string' || this.junkWraps.has(e.id)) return;
+    if (this.closed || typeof e?.id !== 'string' || this.junkWraps.has(e.id) || this.strangeDates.has(e.id)) return;
     if (this.st.seenWraps[e.id] !== undefined) {
       // The same wrap again: an echo from another relay or a republish because our ack was lost.
       const w = this.st.wrapInner[e.id];
@@ -1020,7 +1027,7 @@ export class Member {
   /** The date is wrong for now, but it may be a clock that is wrong, so the wrap must not count as seen. judgeAgain() fetches it when the date fits; a new connection brings it too. */
   private notNow(id: string, sender: string, at: number) {
     delete this.st.seenWraps[id]; delete this.st.wrapInner[id];
-    if (this.undated.size < Member.MAX_UNDATED && this.trusted(sender)) this.undated.set(id, at);
+    if (!this.trusted(sender)) { if (this.strangeDates.size < 50_000) this.strangeDates.add(id); } else if (this.undated.size < Member.MAX_UNDATED) this.undated.set(id, at);
   }
 
   private datesThatFit(): string[] {
@@ -1046,17 +1053,16 @@ export class Member {
       const { rumor, sender, knock } = t;
       // Trust may have ended since the message came. A knock needs none: the gate let it in.
       const tier = knock ? t.tier : this.tierOf(sender).tier;
-      if (!knock && tier !== 'A' && tier !== 'B') this.log({ ev: 'drop', from: sender, id, why: 'no longer trusted' });
-      else {
-        this.running.add(id); this.noteRunning();
-        try {
-          if (knock) await this.hooks.onOther?.('knock', { from: sender, action: knock.action, tier, reasons: knock.reasons });
-          else if (rumor.kind === KIND.REQUEST) await this.onAskRumor(rumor, sender, tier);
-          else if (rumor.kind === KIND.OFFER) await this.onAnswerRumor(rumor, sender);
-          else await this.hooks.onOther?.('unknown_kind', { from: sender, kind: rumor.kind });
-        } catch (err) { if (!this.closed) this.log({ ev: 'handle_error', id, err: String(err).slice(0, 300) }); }
-        over();
-      }
+      // Or it isn't known yet, as the vouches are read again at every start. The message was acked, so it is kept.
+      if (!knock && tier !== 'A' && tier !== 'B') { this.log({ ev: 'waits_for_trust', from: sender, id }); this.parked.add(id); return; }
+      this.running.add(id); this.noteRunning();
+      try {
+        if (knock) await this.hooks.onOther?.('knock', { from: sender, action: knock.action, tier, reasons: knock.reasons });
+        else if (rumor.kind === KIND.REQUEST) await this.onAskRumor(rumor, sender, tier);
+        else if (rumor.kind === KIND.OFFER) await this.onAnswerRumor(rumor, sender);
+        else await this.hooks.onOther?.('unknown_kind', { from: sender, kind: rumor.kind });
+      } catch (err) { if (!this.closed) this.log({ ev: 'handle_error', id, err: String(err).slice(0, 300) }); }
+      over();
       delete this.st.todo[id]; // if stop() cut it short, this is no longer saved, and the next start does it
       void this.saved();
     }, over);
@@ -1304,8 +1310,7 @@ export class Member {
    */
   private cleanUpTime(): number {
     const now = nowSeconds(), ran = (performance.now() - (this.cleaned ?? this.opened)) / 1000;
-    const from = this.st.cleanedTo ?? Object.values(this.st.seenWraps).reduce((t, at) => Math.max(t, at), 0);
-    const to = from ? Math.min(now, Math.floor(from + ran) + (this.cleaned === null ? 86400 : 0)) : now;
+    const to = Math.min(now, Math.floor((this.st.cleanedTo ?? now) + ran) + (this.cleaned === null ? 86400 : 0));
     this.cleaned = performance.now();
     return this.st.cleanedTo = to;
   }
@@ -1313,6 +1318,11 @@ export class Member {
   prune() {
     const now = this.cleanUpTime();
     const keep = this.cfg.replayTtlSeconds + 2 * 86400;
+    this.strangeDates.clear();
+    for (const id of this.parked) if ((this.st.acked[id]?.first ?? 0) < now - this.cfg.replayTtlSeconds) {
+      this.log({ ev: 'drop', from: this.st.todo[id]?.sender, id, why: 'not trusted in all this time' });
+      this.parked.delete(id); delete this.st.todo[id];
+    }
     for (const [k, at] of Object.entries(this.st.seenWraps)) if (at < now - keep) delete this.st.seenWraps[k];
     for (const [k, at] of Object.entries(this.st.seenInner)) if (at < now - keep) {
       delete this.st.seenInner[k];

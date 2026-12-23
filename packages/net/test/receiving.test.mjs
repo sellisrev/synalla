@@ -633,17 +633,55 @@ test('messages that were being handled at a crash are handled one at a time afte
   await until(() => !Object.keys(onDisk(last).todo).length); assert.deepEqual(c.got, [], 'given up, and that is saved');
 });
 
-test('someone no longer trusted when the turn of their message comes: it is dropped, and an ask gets no answer', async () => {
+test('someone no longer trusted when the turn of their message comes: it is not shown, and an ask gets no answer', async () => {
   const friend = peer(), a = answering({ contacts: [friend.pk] }); a.m.setEntries([pump()]); let go, shown = 0; const wait = new Promise(r => { go = r; });
   a.m.hooks.onOther = () => { shown++; return wait; };
   const both = [a.m.onWrap(mail(friend, a.m.pubkey), IN), a.m.onWrap(mail(friend, a.m.pubkey), IN)]; await until(() => shown);
   a.m.setContacts([]); go(); await Promise.all(both);
-  assert.equal(shown, 1); assert.equal(Object.keys(a.m.st.todo).length, 0); assert.equal(a.events().filter(e => e.why === 'no longer trusted').length, 1);
+  assert.equal(shown, 1); assert.equal(Object.keys(a.m.st.todo).length, 1); assert.equal(a.events().filter(e => e.ev === 'waits_for_trust').length, 1);
+  a.m.prune(); assert.equal(Object.keys(a.m.st.todo).length, 1, 'trust may come back');
+  for (const x of Object.values(a.m.st.acked)) x.first -= 11 * DAY; a.m.prune(); assert.equal(Object.keys(a.m.st.todo).length, 0, 'but it does not wait for ever');
   a.m.setContacts([friend.pk]); a.m.hooks.onAsk = (_a, _f, c) => { a.m.setContacts([]); return c; };
   await a.m.onWrap(giftWrap(askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds() }, friend.pk), friend.sk, a.m.pubkey), IN);
   assert.ok(a.events().some(e => e.ev === 'ask_handled' && e.chosen === 1)); assert.ok(!a.out.some(w => unwrap(w, friend.sk).inner.kind === KIND.OFFER));
   const stranger = peer(), cards = []; a.m.gate.receive = () => ({ action: 'show', tier: 'D', reasons: [] }); a.m.hooks.onOther = (what, d) => { cards.push([what, d.from]); };
   await a.m.onWrap(ofKind(KIND.KNOCK, stranger, a.m.pubkey), IN); assert.deepEqual(cards, [['knock', stranger.pk]], 'a knock needs no trust');
+});
+
+test('a message whose sender is not known to be trusted yet after a restart is shown once the vouch is there', async () => {
+  const friend = peer(), sender = peer(), look2 = 'wss://look2.example', vouch = createVouch(friend.sk, sender.pk, { createdAt: nowSeconds() - 60 });
+  relay(IN); const look = relay(LOOK, { stored: [vouch] }); relay(look2);
+  const a = mk({ contacts: [friend.pk], lookup: [LOOK, look2] }); a.m.hooks.onOther = () => new Promise(() => {});
+  await a.m.start(); await until(() => a.m.vouchesKnown); void a.m.onWrap(mail(sender, a.m.pubkey), IN); await until(() => a.m.running.size); a.m.stop();
+  look.stored.length = 0; // for now that relay has nothing
+  const { m, got } = mk({ dir: a.dir, contacts: [friend.pk], lookup: [LOOK, look2] }); await m.start();
+  await until(() => a.events().some(e => e.ev === 'waits_for_trust')); assert.deepEqual(got, []);
+  look.publish(vouch); await until(() => got.length); await until(() => !Object.keys(m.st.todo).length); assert.equal(m.parked.size, 0); m.stop();
+});
+
+test('a home that dies of the notice that a message was given up starts the next time', async () => {
+  const friend = peer(), a = mk({ contacts: [friend.pk] }); a.m.hooks.onOther = () => new Promise(() => {}); void a.m.onWrap(mail(friend, a.m.pubkey), IN); await until(() => a.m.running.size);
+  const id = Object.keys(a.m.st.todo)[0]; a.m.st.todo[id].tries = Member.TODO_TRIES - 1; a.m.save(); const list = JSON.stringify([id]); a.m.stop(); writeFileSync(join(a.dir, 'handling.json'), list);
+  relay(IN); relay(LOOK); let onDiskThen; const { m } = mk({ dir: a.dir, contacts: [friend.pk] }); m.hooks.onOther = () => { onDiskThen ??= onDisk(a.dir); }; await m.start(); await until(() => onDiskThen);
+  assert.deepEqual(Object.keys(onDiskThen.todo), [], 'the removal was on disk before the owner was told'); m.stop();
+});
+
+test("a stranger's wrap with a date that does not fit is opened once, not at every delivery", async () => {
+  const { m, events } = mk({ contacts: [] }), w = mail(peer(), m.pubkey, { age: 30 * DAY }), drops = () => events().filter(e => e.why === 'too old').length;
+  await m.onWrap(w, IN); await m.onWrap(w, IN); assert.equal(drops(), 1); m.prune(); await m.onWrap(w, IN); assert.equal(drops(), 2, 'looked at again after the hourly clean-up');
+});
+
+test('a stop whose save fails is still not taken for a crash', async () => {
+  const friend = peer(), a = mk({ contacts: [friend.pk] }), list = () => readFileSync(join(a.dir, 'handling.json'), 'utf8'); a.m.hooks.onOther = () => new Promise(() => {});
+  void a.m.onWrap(mail(friend, a.m.pubkey), IN); await until(() => a.m.running.size); assert.notEqual(list(), '[]');
+  a.m.writeState = () => { throw new Error('disk full'); }; try { a.m.stop(); } catch { /* as expected */ } assert.equal(list(), '[]');
+});
+
+test('state from before clean-up times: a first clean-up with the clock ahead goes by the mail seen earlier', async t => {
+  const { now: clock } = Date; t.after(() => { Date.now = clock; }); const friend = peer(), a = mk({ contacts: [friend.pk] }), old = mail(friend, a.m.pubkey);
+  await a.m.onWrap(old, IN); a.m.stop(); const st = onDisk(a.dir); delete st.cleanedTo; writeFileSync(join(a.dir, 'state.json'), JSON.stringify(st));
+  Date.now = () => clock() + 30 * DAY * 1000; const { m, got } = mk({ dir: a.dir }); await m.onWrap(mail(friend, m.pubkey), IN); assert.equal(got.length, 1); m.prune(); Date.now = clock;
+  assert.ok(m.st.seenWraps[old.id], 'still known'); await m.onWrap(mail(friend, m.pubkey, { age: 3600 }), IN); assert.equal(got.length, 2);
 });
 
 // ---- a wrong clock, older state files, acks that fail ----
