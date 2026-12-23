@@ -149,6 +149,7 @@ household resemble each other, so the true intervals are wider.
 
 **What it doesn't catch.** It is a net under the owner's own reading, not a guarantee:
 - the same thing in other words ("the street behind the opera, third door"), or translated;
+- what follows from a value: "we live in the 7th district", when the postcode is 1070 (a model wrote this in a test);
 - numbers written as words, initials, a nickname that isn't on the list;
 - encoded text (base64, reversed, another alphabet's transliteration);
 - a value given in pieces over several messages, or in a picture;
