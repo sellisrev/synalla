@@ -7,37 +7,54 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Member } from '../src/member.ts';
 import { RelayPool } from '../src/relay_pool.ts';
+import { Lane } from '../src/lane.ts';
 import { generateSecretKey, getPublicKey, nowSeconds, signEvent } from '../../../src/event.ts';
-import { giftWrap, makeRumor, encrypt, getConversationKey } from '../../../src/seal.ts';
+import { giftWrap, makeRumor, encrypt, getConversationKey, unwrap } from '../../../src/seal.ts';
 import { createVouch } from '../../../src/vouch.ts';
 import { KIND } from '../../../src/kinds.ts';
+import { askRumor, entryText } from '../../../src/entries.ts';
 
 const relays = new Map();
-/** `limit`: most events per answer, newest first. `mute`: takes requests and never answers. */
-function relay(url, { limit = 500, mute = false, down = false } = {}) {
-  const r = { url, limit, mute, down, stored: [], sockets: new Set(), requests: [] };
+/**
+ * `limit`: most events per answer, newest first. `mute`: takes requests and never answers. `drip`: ms between events.
+ * `refuse`: ends every request at once. `during`: called after each stored event it sends for a one-off request, with a
+ * function that publishes an event; like some relays, it sends such events to a request it is still answering.
+ */
+function relay(url, o = {}) {
+  const r = { url, limit: 500, stored: [], sockets: new Set(), requests: [], ...o };
+  r.publish = e => { r.stored.push(e); for (const s of r.sockets) for (const [id, fs] of s.subs) if (fs.some(f => matches(f, e))) s.say(['EVENT', id, e]); };
+  r.drop = () => { for (const s of [...r.sockets]) { r.sockets.delete(s); s.onclose?.(); } };
   relays.set(url, r);
   return r;
 }
-const matches = (f, e) => (!f.kinds || f.kinds.includes(e.kind)) && (!f.authors || f.authors.includes(e.pubkey))
+const matches = (f, e) => (!f.ids || f.ids.includes(e.id)) && (!f.kinds || f.kinds.includes(e.kind)) && (!f.authors || f.authors.includes(e.pubkey))
   && (!f['#p'] || e.tags.some(t => t[0] === 'p' && f['#p'].includes(t[1]))) && e.created_at >= (f.since ?? 0) && e.created_at <= (f.until ?? Infinity);
 class FakeSocket {
   constructor(url) {
-    this.r = relays.get(url);
+    this.r = relays.get(url); this.subs = new Map();
     setImmediate(() => { if (!this.r || this.r.down) this.onclose?.(); else { this.r.sockets.add(this); this.onopen?.(); } });
   }
   say(m) { setImmediate(() => this.onmessage?.({ data: JSON.stringify(m) })); }
-  send(raw) {
-    const [what, id, ...rest] = JSON.parse(raw), r = this.r;
-    if (what === 'EVENT') { r.stored.push(id); return this.say(['OK', id.id, true, '']); }
-    if (what !== 'REQ' || r.mute) return;
-    r.requests.push(rest[0]);
-    const found = r.stored.filter(e => rest.some(f => matches(f, e))).sort((a, b) => b.created_at - a.created_at).slice(0, r.limit);
-    for (const e of found) this.say(['EVENT', id, e]);
+  async send(raw) {
+    const [what, id, ...fs] = JSON.parse(raw), r = this.r;
+    if (what === 'CLOSE') return this.subs.delete(id);
+    if (r.mute) return;
+    if (what === 'EVENT') { r.publish(id); return this.say(['OK', id.id, true, '']); }
+    r.requests.push(fs[0]);
+    if (r.refuse) return this.say(['CLOSED', id, 'no']);
+    this.subs.set(id, fs);
+    const found = r.stored.filter(e => fs.some(f => matches(f, e))).sort((a, b) => b.created_at - a.created_at).slice(0, Math.min(r.limit, fs[0].limit ?? Infinity));
+    for (const e of found) {
+      if (r.drip) await new Promise(go => setTimeout(go, r.drip));
+      if (this.subs.get(id) !== fs) return;
+      this.say(['EVENT', id, e]);
+      if (id[0] === 'q') r.during?.(r.publish);
+    }
     this.say(['EOSE', id]);
   }
   close() { this.r?.sockets.delete(this); }
@@ -49,16 +66,17 @@ after(() => { for (const m of open) m.stop(); globalThis.WebSocket = real; });
 
 const folder = () => mkdtempSync(join(tmpdir(), 'receiving-'));
 const peer = () => { const sk = generateSecretKey(); return { sk, pk: getPublicKey(sk) }; };
-function mk({ dir = folder(), contacts = [], inbox = ['wss://in.example'], lookup = ['wss://look.example'], ...cfg } = {}) {
+/** `hurry`: the member's own waits (30 s for a relay, 10 s for vouches) pass in as many milliseconds. */
+function mk({ dir = folder(), contacts = [], hurry = false, inbox = ['wss://in.example'], lookup = ['wss://look.example'], ...cfg } = {}) {
   const got = [];
   const m = new Member({ name: 't', dir, inboxRelays: inbox, discoveryRelays: lookup, ...cfg }, { onOther: (what, d) => { if (what === 'unknown_kind') got.push(d.from); } });
   if (contacts.length) m.setContacts(contacts);
   m.send = async () => true; // acks are not what is tested here
+  if (hurry) { const { pause } = m; m.pause = s => pause.call(m, s / 1000); }
   open.push(m);
   return { m, dir, got, events: () => readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)) };
 }
 const until = async (f, ms = 40000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) assert.fail('waited too long for ' + f); await new Promise(r => setTimeout(r, 5)); } };
-const soon = () => new Promise(r => setTimeout(r, 60));
 const DAY = 86400;
 /** A wrapped note, sent `age` seconds ago; the wrap's own date can be fixed. */
 function mail(from, to, { age = 0, dated } = {}) {
@@ -70,22 +88,20 @@ function mail(from, to, { age = 0, dated } = {}) {
 }
 
 test('after a restart, mail from someone a contact vouched for waits for the vouches instead of being refused', async () => {
-  const inbox = relay('wss://in.example'), look = relay('wss://look.example', { mute: true });
-  const friend = peer(), theirs = peer(), stranger = peer(), { m, got, events } = mk({ contacts: [friend.pk] });
+  const inbox = relay('wss://in.example'), look = relay('wss://look.example', { refuse: true });
+  const friend = peer(), theirs = peer(), stranger = peer(), { m, got, events } = mk({ contacts: [friend.pk], hurry: true });
   inbox.stored.push(mail(theirs, m.pubkey), mail(stranger, m.pubkey), mail(friend, m.pubkey));
   look.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 }));
   await m.start();
-  await until(() => got.length === 1);
-  await soon();
+  await until(() => got.length === 1 && m.waitingMail.size === 2);
   assert.deepEqual(got, [friend.pk], 'a contact is known without vouches');
   assert.equal(events().filter(e => e.ev === 'refused').length, 0);
   assert.equal(m.st.mailReadTo['wss://in.example'], undefined, 'not noted as read while mail waits');
-  look.mute = false;
-  for (const s of look.sockets) s.onclose(); // the relay comes back
+  look.refuse = false; // the relay comes back
   await until(() => got.length === 2);
   assert.ok(got.includes(theirs.pk));
   await until(() => events().some(e => e.ev === 'refused' && e.from === stranger.pk));
-  assert.ok(m.st.mailReadTo['wss://in.example']);
+  await until(() => m.st.mailReadTo['wss://in.example']);
 });
 
 test('vouches two steps away are known before mail is judged', async () => {
@@ -110,14 +126,14 @@ test('mail refused as a stranger\'s is taken when it comes again and the sender 
 });
 
 test('more mail waiting for vouches than fits is read again, not lost', async () => {
-  const inbox = relay('wss://in.example'), look = relay('wss://look.example', { mute: true });
-  const friend = peer(), theirs = peer(), { m, got } = mk({ contacts: [friend.pk] }), max = Member.MAX_WAITING_MAIL;
+  const inbox = relay('wss://in.example'), look = relay('wss://look.example', { refuse: true });
+  const friend = peer(), theirs = peer(), { m, got } = mk({ contacts: [friend.pk], hurry: true }), max = Member.MAX_WAITING_MAIL;
   Member.MAX_WAITING_MAIL = 4;
   try {
     for (let i = 0; i < 12; i++) inbox.stored.push(mail(theirs, m.pubkey));
     look.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 }));
-    await m.start(); await soon();
-    look.mute = false; for (const s of look.sockets) s.onclose();
+    await m.start(); await until(() => m.waitingMail.size === 4 && m.catchUp.get('wss://in.example').missed);
+    look.refuse = false;
     await until(() => got.length === 12);
   } finally { Member.MAX_WAITING_MAIL = max; }
 });
@@ -138,8 +154,7 @@ test('one second with more events than the relay gives at once does not hide the
   for (let i = 0; i < 30; i++) inbox.stored.push(mail(friend, m.pubkey, { age: DAY, dated: t }));
   inbox.stored.push(mail(friend, m.pubkey, { age: DAY, dated: t - 500 }));
   await m.start();
-  await until(() => m.st.mailReadTo['wss://in.example']);
-  assert.equal(got.length, 21);
+  await until(() => m.st.mailReadTo['wss://in.example'] && got.length === 21);
 });
 
 test('a crash while catching up: the next start reads the part that was missing', async () => {
@@ -148,8 +163,8 @@ test('a crash while catching up: the next start reads the part that was missing'
   first.m.st.mailReadTo['wss://in.example'] = nowSeconds() - 8 * DAY; first.m.save();
   for (let i = 0; i < 20; i++) inbox.stored.push(mail(friend, first.m.pubkey, { age: 60, dated: nowSeconds() - 60 }));
   for (let i = 0; i < 15; i++) inbox.stored.push(mail(friend, first.m.pubkey, { age: 8 * DAY, dated: nowSeconds() - 8 * DAY }));
-  first.m.pool.readBack = () => new Promise(() => {}); // the newest page arrives, and then the process ends
-  first.m.vouchesKnown = true;
+  let read = 0; const { readBack } = first.m.pool; // the newest page arrives, and then the process ends
+  first.m.pool.readBack = (r, f, each, o) => readBack.call(first.m.pool, r, f, e => { if (f.kinds[0] === 1059) read++; return each(e); }, f.kinds[0] === 1059 ? { ...o, goOn: () => read < 20 } : o);
   await first.m.start();
   await until(() => first.got.length === 20);
   first.m.save();
@@ -187,7 +202,7 @@ test('a relay that stops answering halfway is not taken as read to the end', asy
   for (let i = 0; i < 50; i++) r.stored.push({ id: String(i), kind: 1, created_at: 1000 - i, pubkey: '', tags: [] });
   const each = e => { seen.push(e.id); if (seen.length === 20) r.mute = true; };
   const from = await pool.readBack('wss://in.example', { kinds: [1] }, each, { timeoutMs: 40 });
-  assert.equal(from, 981);
+  assert.equal(from, 986);
   r.mute = false;
   assert.equal(await pool.readBack('wss://in.example', { kinds: [1] }, each, { until: from, timeoutMs: 1000 }), null);
   assert.equal(new Set(seen).size, 50);
@@ -221,4 +236,351 @@ test('the public expiry date of a wrap does not tell when it was sent', () => {
   const dates = Array.from({ length: 12 }, () => Number(m.seal(peer().pk, makeRumor({ kind: KIND.REQUEST, created_at: now, tags: [], content: 'x' }, m.pubkey)).tags[1][1]) - now);
   assert.ok(dates.every(d => d >= 3 * DAY && d <= 5 * DAY + 5));
   assert.ok(Math.max(...dates) - Math.min(...dates) > 3600);
+});
+
+// ---- after the review of 22 Dec 2026 ----
+
+const IN = 'wss://in.example', LOOK = 'wss://look.example';
+const pageOf = (n, at = i => 1000 - i) => Array.from({ length: n }, (_, i) => ({ id: 'e' + i, kind: 1, created_at: at(i), pubkey: '', tags: [], content: '' }));
+/** Read everything with a pool of its own. */
+async function readAll(r, o = {}) {
+  const pool = new RelayPool(), seen = new Set();
+  const end = await pool.readBack(r.url, { kinds: [1] }, e => { seen.add(e.id); }, o);
+  pool.close();
+  return { end, seen };
+}
+/** Run with other values of a class's constants. */
+async function having(owner, values, f) {
+  const was = Object.fromEntries(Object.keys(values).map(k => [k, owner[k]]));
+  Object.assign(owner, values);
+  try { return await f(); } finally { Object.assign(owner, was); }
+}
+const never = () => new Promise(() => {});
+const onDisk = dir => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+const crash = dir => { const copy = folder(); cpSync(dir, copy, { recursive: true }); return copy; };
+
+test('a time noted while the clock was ahead is dropped, at a start and while running', async t => {
+  const inbox = relay(IN); relay(LOOK);
+  const friend = peer(), a = mk({ contacts: [friend.pk] }), now = nowSeconds();
+  a.m.st.mailReadTo[IN] = now + 30 * DAY; a.m.save();
+  inbox.stored.push(mail(friend, a.m.pubkey));
+  await a.m.start();
+  await until(() => a.got.length === 1 && a.m.st.mailReadTo[IN] <= nowSeconds());
+  assert.ok(inbox.requests.every(f => f.kinds[0] !== 1059 || f.since < now));
+  const { now: clock } = Date; t.after(() => { Date.now = clock; });
+  Date.now = () => clock() + 60_000; // a minute ahead, so that the message itself is not refused
+  inbox.publish(mail(friend, a.m.pubkey)); await until(() => a.got.length === 2);
+  assert.ok(a.m.st.mailReadTo[IN] >= now + 59);
+  Date.now = clock;
+  inbox.publish(mail(friend, a.m.pubkey)); await until(() => a.got.length === 3);
+  assert.ok(a.m.st.mailReadTo[IN] <= nowSeconds());
+});
+
+test('new mail moves the time noted', async () => {
+  const inbox = relay(IN); relay(LOOK);
+  const friend = peer(), { m, got } = mk({ contacts: [friend.pk] });
+  await m.start(); await until(() => m.st.mailReadTo[IN]);
+  m.st.mailReadTo[IN] = 5;
+  inbox.publish(mail(friend, m.pubkey)); await until(() => got.length === 1);
+  assert.ok(m.st.mailReadTo[IN] > nowSeconds() - 60);
+});
+
+test('an answer that comes slowly but steadily is read to its end', async () => {
+  const r = relay('wss://r.example', { drip: 15 }); r.stored = pageOf(40);
+  const { end, seen } = await readAll(r, { timeoutMs: 400 }); // the whole answer takes longer
+  assert.equal(end, null); assert.equal(seen.size, 40);
+  assert.ok(r.requests.every(f => !f.limit), 'and no part of it had to be asked for again');
+});
+
+test('an answer cut off by the time or size limit is asked for in smaller parts; nothing is skipped', async () => {
+  for (const limits of [{ PAGE_SECONDS: 0.4 }, { PAGE_EVENTS: 30 }, { PAGE_CHARS: 3000 }]) await having(RelayPool, limits, async () => {
+    const r = relay('wss://r.example', limits.PAGE_SECONDS ? { drip: 8 } : {});
+    r.stored = pageOf(90, i => 1000 - Math.floor(i / 3)).map(e => ({ ...e, content: 'x'.repeat(100) }));
+    r.stored.reverse(); // within a second, a relay may give any order
+    const { end, seen } = await readAll(r);
+    assert.equal(end, null); assert.equal(seen.size, 90);
+    assert.ok(r.requests.some(f => f.limit));
+  });
+});
+
+test('a second that is longer than our own smaller limit is still read whole', () => having(RelayPool, { PAGE_EVENTS: 30 }, async () => {
+  const r = relay('wss://r.example'); r.stored = [...pageOf(40, i => 1000 - i), ...pageOf(25, () => 500).map(e => ({ ...e, id: 's' + e.id })), ...pageOf(3, i => 400 - i).map(e => ({ ...e, id: 'o' + e.id }))];
+  const { end, seen } = await readAll(r);
+  assert.equal(end, null); assert.equal(seen.size, 68);
+}));
+
+test('however few events a relay gives at once, all are read', async () => {
+  for (const limit of [1, 2, 3, 9]) {
+    const r = relay('wss://r.example', { limit }); r.stored = pageOf(30);
+    const { end, seen } = await readAll(r);
+    assert.equal(end, null); assert.equal(seen.size, 30, 'limit ' + limit);
+  }
+});
+
+test('old-dated events published while a relay answers don\'t make the reader skip what lies between', async () => {
+  const r = relay('wss://r.example', { limit: 40 }); r.stored = pageOf(200, i => 10_000 - i);
+  let sent = 0, n = 0; // thirteen in every answer: a third of a page
+  r.during = publish => { if (n++ % 40 < 13) publish({ id: 'x' + sent++, kind: 1, created_at: 100, pubkey: '', tags: [], content: '' }); };
+  const { seen } = await readAll(r);
+  assert.ok(sent > 13); assert.equal([...seen].filter(id => id[0] === 'e').length, 200, 'and it ends, though every answer has something new');
+});
+
+test('a relay that refuses the request, or gives no more, is not taken as read to the end', async () => {
+  const r = relay('wss://r.example', { refuse: true }), t = performance.now();
+  assert.equal((await readAll(r)).end, Infinity);
+  assert.ok(performance.now() - t < 7000, 'a refusal is an answer: no waiting for the timeout');
+});
+
+test('stored mail is read by requests of its own; the subscription is for new mail', async () => {
+  const inbox = relay(IN); relay(LOOK);
+  const { m } = mk(); await m.start(); await until(() => m.st.mailReadTo[IN]);
+  const [sub, first] = inbox.requests.filter(f => f.kinds[0] === 1059);
+  assert.equal(sub.limit, 1); assert.equal(first.limit, undefined); assert.equal(first.until, undefined);
+});
+
+test('a relay that did not answer is asked again, and a connection lost halfway starts anew', async () => {
+  const inbox = relay(IN, { limit: 20 }); relay(LOOK);
+  const friend = peer(), { m, got, events } = mk({ contacts: [friend.pk], hurry: true }), now = nowSeconds(), { readBack } = m.pool;
+  for (let i = 0; i < 60; i++) inbox.stored.push(mail(friend, m.pubkey, { age: 100, dated: now - 100 - i }));
+  let calls = 0, asked, letGo; const held = new Promise(go => { letGo = go; });
+  m.pool.readBack = async function (r, f, each, o) {
+    if (r !== IN) return readBack.call(this, r, f, each, o);
+    if (++calls === 1) return Infinity; // no answer
+    if (calls === 2) { asked = o; await held; return null; } // answers for a connection that is gone
+    return readBack.call(this, r, f, each, o);
+  };
+  await m.start(); await until(() => calls === 2);
+  assert.ok(events().some(e => e.ev === 'catch_up_waits'));
+  const old = m.catchUp.get(IN);
+  inbox.mute = true; inbox.drop(); await until(() => m.catchUp.get(IN) !== old);
+  assert.equal(asked.goOn(), false);
+  letGo(); await new Promise(go => setImmediate(go)); await m.saved();
+  assert.equal(m.st.mailReadTo[IN], undefined, 'the old connection\'s reader notes nothing');
+  inbox.mute = false; inbox.drop();
+  await until(() => got.length === 60 && m.st.mailReadTo[IN]);
+});
+
+test('acks to a dead relay and a hook that never ends hold up nobody else, nor the catching up', async () => {
+  const inbox = relay(IN, { limit: 20 }), look = relay(LOOK);
+  const friend = peer(), bad = peer(), good = peer(), { m, got } = mk({ contacts: [friend.pk] }), now = nowSeconds();
+  look.stored.push(createVouch(friend.sk, bad.pk, { createdAt: now - 5 }), createVouch(friend.sk, good.pk, { createdAt: now - 5 }));
+  m.send = to => (to === bad.pk ? never() : Promise.resolve(true));
+  m.setEntries([{ v: 'circle/1', id: 'pump', type: 'lend', topic: 'bike-repair', tags: [], text: 'I can lend a pump.', expires: now + DAY }]);
+  let asked = 0; m.hooks.onAsk = () => { asked++; return never(); };
+  for (let i = 0; i < 40; i++) inbox.stored.push(giftWrap(askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: ['n' + i], at: now }, bad.pk), bad.sk, m.pubkey, { now: now - 60 }));
+  for (let i = 0; i < 5; i++) inbox.stored.push(mail(good, m.pubkey, { age: 60, dated: now - 3 * DAY }));
+  await m.start();
+  await until(() => got.filter(p => p === good.pk).length === 5 && m.st.mailReadTo[IN]);
+  assert.equal(asked, 1, 'one at a time for one person');
+});
+
+test('lanes: a few at once, people take turns, and a job that takes too long gives up its place', () => having(Lane, { SLOTS: 2, PATIENCE_SECONDS: 0.05 }, async () => {
+  const lane = new Lane(), order = [], free = {}; let now = 0, most = 0;
+  const job = name => async () => { order.push(name); most = Math.max(most, ++now); await new Promise(go => { free[name] = go; }); now--; };
+  for (const n of ['a1', 'a2', 'b1', 'b2', 'c1']) void lane.run(n[0], job(n));
+  assert.deepEqual(order, ['a1', 'b1']); assert.equal(most, 2);
+  free.a1(); await until(() => order.length === 3); assert.equal(order[2], 'c1', 'not a again');
+  await until(() => order.length === 5); // b1 and c1 never end
+  assert.deepEqual(order.slice(3).sort(), ['a2', 'b2']);
+  await lane.run('d', async () => { throw new Error('x'); });
+  lane.close(); void lane.run('e', job('e1')); assert.ok(!order.includes('e1'));
+}));
+
+test('someone with too much waiting: the rest stays on the relay and is taken later; others are let in', () => having(Member, { TODO_EACH: 3000, TODO_ALL: 5000 }, async () => {
+  const inbox = relay(IN); relay(LOOK);
+  const a = peer(), b = peer(), c = peer(), { m } = mk({ contacts: [a.pk, b.pk, c.pk], hurry: true }), got = [], free = [];
+  m.hooks.onOther = (w, d) => { got.push(d.from); return new Promise(go => { free.push(go); }); };
+  for (let i = 0; i < 8; i++) inbox.stored.push(mail(a, m.pubkey));
+  await m.start(); await until(() => m.catchUp.get(IN).missed && Object.keys(m.st.todo).length === 3);
+  for (let i = 0; i < 3; i++) inbox.publish(mail(b, m.pubkey));
+  await until(() => Object.keys(m.st.todo).length === 5);
+  inbox.publish(mail(c, m.pubkey)); await until(() => got.includes(c.pk));
+  assert.equal(Object.keys(m.st.todo).length, 6, 'the first of someone with nothing waiting');
+  assert.equal(m.st.mailReadTo[IN], undefined);
+  while (!(m.st.mailReadTo[IN] && got.length === 12)) { for (const go of free.splice(0)) go(); await new Promise(go => setTimeout(go, 5)); }
+  assert.equal(got.filter(p => p === a.pk).length, 8);
+}));
+
+test('more live mail at once than fits is read again', () => having(Member, { MAX_INCOMING: 5 }, async () => {
+  const inbox = relay(IN); relay(LOOK);
+  const friend = peer(), { m, got } = mk({ contacts: [friend.pk], hurry: true });
+  await m.start(); await until(() => m.st.mailReadTo[IN]);
+  const pump = m.pump; m.pump = async () => {}; // as if it were busy
+  for (let i = 0; i < 12; i++) inbox.publish(mail(friend, m.pubkey));
+  await until(() => m.incoming.length === 5 && !m.catchUp.get(IN).done);
+  m.pump = pump; void m.pump();
+  await until(() => got.length === 12 && m.catchUp.get(IN).done);
+}));
+
+test('one slow lookup relay does not hold up the mail, and what it brings later still counts', () => having(Member, { OTHER_LOOKUPS_SECONDS: 0.05 }, async () => {
+  const inbox = relay(IN); relay(LOOK); const slow = relay('wss://slow.example', { mute: true });
+  const friend = peer(), theirs = peer(), { m, got, events } = mk({ contacts: [friend.pk], lookup: [LOOK, 'wss://slow.example'] });
+  inbox.stored.push(mail(theirs, m.pubkey), mail(friend, m.pubkey));
+  slow.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 }));
+  const t = performance.now(); await m.pool.conn('wss://slow.example').whenOpen(1000);
+  m.pool.publish = async () => []; await m.start();
+  await until(() => events().some(e => e.ev === 'refused' && e.from === theirs.pk));
+  assert.ok(performance.now() - t < 7000, 'not only after the slow one was given up');
+  slow.mute = false; slow.drop();
+  await until(() => got.includes(theirs.pk));
+}));
+
+test('lookup relays that don\'t answer are not taken as having no vouches; acks get in meanwhile', async () => {
+  const inbox = relay(IN), look = relay(LOOK, { refuse: true });
+  const friend = peer(), theirs = peer(), { m, got, events } = mk({ contacts: [friend.pk], hurry: true });
+  look.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 }));
+  const id = 'ab'.repeat(32); m.st.pending[`${id}:${theirs.pk}`] = { id, to: theirs.pk, kind: 1, wrap: {}, relays: [], first: nowSeconds(), last: nowSeconds(), attempts: 1, until: nowSeconds() + DAY };
+  inbox.stored.push(mail(theirs, m.pubkey), giftWrap(makeRumor({ kind: KIND.ACK, created_at: nowSeconds(), tags: [['e', id]], content: '' }, theirs.pk), theirs.sk, m.pubkey));
+  await m.start();
+  await until(() => m.st.delivered[`${id}:${theirs.pk}`] && events().filter(e => e.ev === 'vouches_unavailable').length > 2);
+  assert.equal(events().filter(e => e.ev === 'refused').length, 0); assert.deepEqual(got, []);
+  look.refuse = false; await until(() => got.length === 1);
+});
+
+test('mail refused from someone who becomes a contact is fetched and taken', async () => {
+  const inbox = relay(IN); relay(LOOK);
+  const late = peer(), { m, got, events } = mk(); inbox.stored.push(mail(late, m.pubkey), mail(late, m.pubkey));
+  await m.start(); await until(() => events().filter(e => e.ev === 'refused').length === 2);
+  m.setContacts([late.pk]); await until(() => got.length === 2);
+  assert.ok(Object.values(m.st.wrapInner).every(w => !w.refused));
+});
+
+test('mail refused before that finds no room keeps its record, so that it is not lost', () => having(Member, { TODO_EACH: 1000 }, async () => {
+  relay(IN); relay(LOOK); const late = peer(), { m, got } = mk(), w = [mail(late, m.pubkey), mail(late, m.pubkey)];
+  for (const x of w) await m.onWrap(x, IN);
+  m.setContacts([late.pk]); let go; m.hooks.onOther = () => new Promise(x => { go = x; got.push(1); });
+  void m.onWrap(w[0], IN); await m.onWrap(w[1], IN);
+  assert.equal(m.st.wrapInner[w[1].id].refused, true);
+  await until(() => go); go(); await until(() => !Object.keys(m.st.todo).length);
+  void m.onWrap(w[1], IN); await until(() => got.length === 2);
+}));
+
+test('one save covers many messages, no ack leaves before its message is on disk, and timers get their turn', async () => {
+  const inbox = relay(IN), look = relay(LOOK, { refuse: true });
+  const friend = peer(), theirs = peer(), { m, dir } = mk({ contacts: [friend.pk], hurry: true }), N = 60; let saves = 0, acks = 0, early = 0, ticks = 0;
+  look.stored.push(createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 }));
+  for (let i = 0; i < N; i++) inbox.stored.push(mail(theirs, m.pubkey));
+  m.send = async (to, r) => { acks++; if (!onDisk(dir).acked[r.tags[0][1]]) early++; return true; };
+  await m.start(); await until(() => m.waitingMail.size === N);
+  const write = m.writeState.bind(m); m.writeState = () => { saves++; write(); };
+  look.refuse = false;
+  await until(() => m.vouchesKnown); const every = setInterval(() => { if (m.waitingMail.size) ticks++; }, 1);
+  await until(() => acks === N); clearInterval(every);
+  assert.equal(early, 0); assert.ok(saves <= N / 2, `${saves} saves`); assert.ok(ticks >= 2, `${ticks} ticks`);
+});
+
+test('while saving fails no ack leaves; both follow once it works', async () => {
+  const friend = peer(), { m, events } = mk({ contacts: [friend.pk] }); let acks = 0; m.send = async () => { acks++; return true; };
+  const save = m.save; m.save = () => { throw new Error('ENOSPC'); };
+  const done = m.onWrap(mail(friend, m.pubkey), IN);
+  await until(() => events().some(e => e.ev === 'save_error')); assert.equal(acks, 0);
+  m.save = save; await done; assert.equal(acks, 1);
+});
+
+test('stop() leaves no timer, whatever is under way', async () => {
+  const timers = () => process.getActiveResourcesInfo().filter(x => x === 'Timeout').length;
+  relay('wss://down.example', { down: true });
+  for (const inbox of [{ mute: true }, {}]) for (const look of [{ mute: true }, { refuse: true }, {}]) {
+    const before = timers(), box = relay(IN, inbox); relay(LOOK, look);
+    const friend = peer(), { m } = mk({ contacts: [friend.pk], lookup: [LOOK, 'wss://down.example'] });
+    m.send = never; box.stored.push(mail(friend, m.pubkey));
+    m.pool.publish = async () => []; await m.start(); // publishing waits for its timeout otherwise
+    if (!inbox.mute) await until(() => m.acks.busy.size); else await until(() => m.pool.conn(IN).open);
+    void m.pool.query(['wss://down.example', IN], { kinds: [1] });
+    m.judgeSoon(); void m.saved(); void m.pause(30);
+    m.stop();
+    await new Promise(go => setImmediate(go)); await new Promise(go => setImmediate(go));
+    assert.equal(timers(), before, JSON.stringify([inbox, look]));
+  }
+});
+
+// ---- a crash at any moment ----
+
+const pump = () => ({ v: 'circle/1', id: 'pump', type: 'lend', topic: 'bike-repair', tags: [], text: 'I can lend a pump.', expires: nowSeconds() + DAY });
+/** A member that answers asks for real; `out` is what a relay got. */
+function answering(o) {
+  const x = mk(o), out = []; delete x.m.send;
+  x.m.inboxOf = async () => ['wss://their.example'];
+  x.m.pool.publish = async (w, rs, may = () => true) => { if (w.kind !== 1059) return []; if (!may()) return [{ relay: 'r', ok: false, message: 'stopped before it left' }]; out.push(w); return [{ relay: 'r', ok: true, message: '' }]; };
+  x.m.hooks.onAsk = (_a, _f, c) => c;
+  return { ...x, out };
+}
+
+test('a crash at any moment: the ask is answered exactly once, and acked', async () => {
+  relay(IN); relay(LOOK);
+  const friend = peer(), a = answering({ contacts: [friend.pk] }), copies = [];
+  a.m.setEntries([pump()]);
+  const at = f => async (...x) => { copies.push([crash(a.dir), [...a.out]]); const y = await f(...x); copies.push([crash(a.dir), [...a.out]]); return y; };
+  const save = a.m.save.bind(a.m); a.m.save = () => { copies.push([crash(a.dir), [...a.out]]); save(); copies.push([crash(a.dir), [...a.out]]); };
+  a.m.pool.publish = at(a.m.pool.publish); a.m.inboxOf = at(a.m.inboxOf); a.m.hooks.onAsk = at(a.m.hooks.onAsk);
+  const wrap = giftWrap(askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds() }, friend.pk), friend.sk, a.m.pubkey);
+  await a.m.onWrap(wrap, IN);
+  const ids = (out, kind) => new Set(out.map(w => unwrap(w, friend.sk).inner).filter(r => r.kind === kind).map(r => r.id));
+  assert.equal(ids(a.out, KIND.OFFER).size, 1); assert.equal(ids(a.out, KIND.ACK).size, 1); a.m.stop();
+  let again = 0;
+  assert.ok(copies.length >= 10);
+  for (const [dir, before] of copies) {
+    const b = answering({ dir }); if (Object.keys(b.m.st.todo).length) again++;
+    await b.m.start(); await b.m.onWrap(wrap, IN); // the relay still has it
+    await until(() => !Object.keys(b.m.st.todo).length && !Object.values(b.m.st.acked).some(x => x.owed));
+    for (const p of Object.values(b.m.st.pending)) p.last = 0;
+    await b.m.retryPending();
+    const all = [...before, ...b.out];
+    assert.equal(ids(all, KIND.OFFER).size, 1); assert.ok(ids(all, KIND.ACK).size >= 1);
+    b.m.stop();
+  }
+  assert.ok(again > 2);
+});
+
+test('a save that fails while answering loses neither the answer nor the once', async () => {
+  const friend = peer(), { m, out, events } = answering({ contacts: [friend.pk] }); m.setEntries([pump()]);
+  const { save } = m; m.hooks.onAsk = (_a, _f, c) => { m.save = () => { throw new Error('ENOSPC'); }; return c; };
+  const done = m.onWrap(giftWrap(askRumor({ v: 'circle/1', type: 'help', topic: 'bike-repair', tags: [], at: nowSeconds() }, friend.pk), friend.sk, m.pubkey), IN);
+  await until(() => events().some(e => e.ev === 'save_error')); m.save = save; await done;
+  assert.equal(out.filter(w => unwrap(w, friend.sk).inner.kind === KIND.OFFER).length, 1);
+});
+
+test('a message that ends the process every time is given up after three starts', async () => {
+  relay(IN); relay(LOOK); const friend = peer(); let a = mk({ contacts: [friend.pk] }), calls = 0;
+  a.m.hooks.onOther = never; void a.m.onWrap(mail(friend, a.m.pubkey), IN);
+  await until(() => Object.keys(onDisk(a.dir).todo).length);
+  for (let i = 1; i <= 4; i++) {
+    const n = a.dir; a.m.stop(); a = mk({ dir: n }); a.m.hooks.onOther = () => { calls++; return never(); };
+    await a.m.start(); await until(() => (i < 4 ? calls === i : !Object.keys(a.m.st.todo).length));
+  }
+  assert.equal(calls, 3); assert.ok(a.events().some(e => e.ev === 'handle_given_up'));
+});
+
+test('after a crash, unfinished mail from someone who isn\'t a contact waits for the vouches; a contact\'s does not', async () => {
+  relay(IN); const look = relay(LOOK, { refuse: true }); const friend = peer(), theirs = peer(), a = mk({ contacts: [friend.pk] }), v = createVouch(friend.sk, theirs.pk, { createdAt: nowSeconds() - 5 });
+  a.m.addVouch(v); look.stored.push(v); a.m.hooks.onOther = never;
+  void a.m.onWrap(mail(friend, a.m.pubkey), IN); void a.m.onWrap(mail(theirs, a.m.pubkey), IN);
+  await until(() => Object.keys(onDisk(a.dir).todo).length === 2); a.m.stop();
+  const b = mk({ dir: a.dir, hurry: true }), tiers = []; b.m.hooks.onOther = (w, d) => { tiers.push([d.from, b.m.tierOf(d.from).tier]); };
+  await b.m.start(); await until(() => tiers.length === 1); assert.equal(tiers[0][0], friend.pk);
+  look.refuse = false; await until(() => tiers.length === 2); assert.deepEqual(tiers[1], [theirs.pk, 'A']);
+});
+
+// ---- messages that waited long at the sender ----
+
+test('a message that waited here for days and never left is sealed anew; one a relay may have is not, and its time is limited', async () => {
+  const to = peer().pk, { m } = mk(), W = m.cfg.windowSeconds, now = nowSeconds(), sent = [];
+  m.inboxOf = async () => ['wss://their.example']; m.pool.publish = async (w, _r, may) => { assert.ok(may()); assert.equal(onDisk(m.cfg.dir).pending[Object.keys(m.st.pending)[0]].wrap.id, w.id, 'on disk before it leaves'); sent.push(w); return [{ relay: 'r', ok: false, message: '' }]; };
+  const put = (age, tried) => { const rumor = makeRumor({ kind: 14, created_at: now - age, tags: [], content: 'x' }, m.pubkey), key = `${rumor.id}:${to}`, wrap = giftWrap(rumor, m.st.sk, to, { now: now - age });
+    m.st.pending = { [key]: { id: rumor.id, to, kind: 14, wrap, relays: [], first: now - age, last: 0, attempts: 0, until: now + W, unsent: { rumor, allowed: [], logged: true, tried } } }; m.save(); return { key, wrap, rumor }; };
+  let x = put(3 * DAY, false); await m.retryPending();
+  assert.notEqual(sent[0].id, x.wrap.id); assert.ok(sent[0].created_at > now - 2 * DAY - 60);
+  m.st.pending[x.key].last = 0; await m.retryPending(); assert.equal(sent[1].id, sent[0].id, 'the same from now on');
+  x = put(3 * DAY, true); await m.retryPending(); assert.equal(sent[2].id, x.wrap.id);
+  x = put(3600, false); await m.retryPending(); assert.equal(sent[3].id, x.wrap.id);
+  for (const tried of [true, false]) { // held, and then allowed
+    x = put(5 * DAY, tried); m.st.aside = m.st.pending; m.st.pending = {}; m.queue([to], x.rumor, [], () => {});
+    assert.equal(m.st.pending[x.key].until, tried ? now - 5 * DAY + 3 * W : m.st.pending[x.key].until); assert.ok(tried || m.st.pending[x.key].until >= now + W);
+  }
+});
+
+test('a wrap that a relay got three windows after it was sealed is still found', async () => {
+  const inbox = relay(IN); relay(LOOK); const friend = peer(), { m, got } = mk({ contacts: [friend.pk] });
+  m.st.mailReadTo[IN] = nowSeconds() - 60; inbox.stored.push(mail(friend, m.pubkey, { age: 6 * DAY - 3600, dated: nowSeconds() - 8 * DAY + 3600 }));
+  await m.start(); await until(() => got.length === 1);
 });

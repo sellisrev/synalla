@@ -13,7 +13,9 @@ export interface PublishResult { relay: string; ok: boolean; message: string }
 export const NOT_LEFT = 'stopped before it left';
 export type PoolLog = (line: Record<string, unknown>) => void;
 
-interface Sub { id: string; relays: Set<string>; filters: (relay: string) => Filter[]; onEvent: (e: NostrEvent, relay: string) => void; onEose?: (relay: string) => void }
+interface Sub { id: string; relays: Set<string>; filters: (relay: string) => Filter[]; onEvent: (e: NostrEvent, relay: string) => void; onEose?: (relay: string) => void;
+  /** The relay refused or ended it. Without this, it is asked again after a minute. */
+  onClosed?: () => void }
 
 class RelayConn {
   url: string;
@@ -27,7 +29,7 @@ class RelayConn {
   lastRx = 0;
   probe: ReturnType<typeof setInterval> | null = null;
   reqAgain = new Map<string, ReturnType<typeof setTimeout>>();
-  waiters: (() => void)[] = [];
+  waiters: ((open: boolean) => void)[] = [];
   pool: RelayPool;
   timer: ReturnType<typeof setTimeout> | null = null;
   openedAt = 0;
@@ -49,7 +51,7 @@ class RelayConn {
       this.startProbe(ws);
       this.pool.log({ ev: 'relay_open', relay: this.url });
       for (const s of this.pool.subs.values()) if (s.relays.has(this.url)) this.req(s);
-      for (const w of this.waiters.splice(0)) w();
+      for (const w of this.waiters.splice(0)) w(true);
     };
     ws.onmessage = (m: MessageEvent) => this.onMessage(String(m.data));
     ws.onclose = () => this.down(ws, 'closed');
@@ -120,7 +122,8 @@ class RelayConn {
       // The relay ended one of our subscriptions (restart, limits): ask again in a minute, unless we closed it.
       this.pool.log({ ev: 'relay_closed_sub', relay: this.url, sub: m[1], msg: String(m[2] ?? '').slice(0, 200) });
       const s = this.pool.subs.get(m[1]);
-      if (s && s.relays.has(this.url) && !this.reqAgain.has(s.id)) {
+      if (s?.onClosed) s.onClosed();
+      else if (s && s.relays.has(this.url) && !this.reqAgain.has(s.id)) {
         const t = setTimeout(() => { this.reqAgain.delete(s.id); if (this.pool.subs.has(s.id)) this.req(s); }, 60_000);
         (t as { unref?: () => void }).unref?.();
         this.reqAgain.set(s.id, t);
@@ -132,8 +135,9 @@ class RelayConn {
 
   async whenOpen(timeoutMs: number): Promise<boolean> {
     if (this.open) return true;
+    if (this.closed || this.pool.closed) return false;
     return new Promise(res => {
-      const w = () => { clearTimeout(t); res(true); };
+      const w = (open: boolean) => { clearTimeout(t); res(open); };
       const t = setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); res(false); }, timeoutMs);
       this.waiters.push(w);
     });
@@ -155,6 +159,7 @@ class RelayConn {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.ws) this.down(this.ws, 'closed by us');
+    for (const w of this.waiters.splice(0)) w(false);
   }
 }
 
@@ -163,6 +168,8 @@ export class RelayPool {
   subs = new Map<string, Sub>();
   log: PoolLog;
   maxBackoffMs: number;
+  /** Ends each open one-off query, so that close() leaves no timer behind. */
+  private open = new Set<() => void>();
   /** After close() no relay is contacted any more. */
   closed = false;
 
@@ -204,51 +211,93 @@ export class RelayPool {
     return [...out.values()];
   }
 
-  /** What one relay returns for `filter`; `answered` is false if it did not get to the end in time. */
+  /** One answer is cut off after this long, or this many events or characters, however steadily it comes. */
+  static readonly PAGE_SECONDS = 30;
+  static readonly PAGE_EVENTS = 5000;
+  static readonly PAGE_CHARS = 20_000_000;
+
+  /**
+   * What one relay returns for `filter`. `answered` is false if it did not get to the end: nothing came for `timeoutMs`
+   * (counted from the last event, so a slow line is not taken for a silent relay), or one of the limits above was reached.
+   */
   private async stored(relay: string, filter: Filter, timeoutMs: number): Promise<{ events: NostrEvent[]; answered: boolean }> {
     const c = this.conn(relay), out = new Map<string, NostrEvent>();
     if (!(await c.whenOpen(timeoutMs))) return { events: [], answered: false };
     const answered = await new Promise<boolean>(res => {
       const id = 'q' + Math.random().toString(36).slice(2, 10);
-      const done = (all: boolean) => { clearTimeout(t); this.subs.delete(id); try { c.ws?.send(JSON.stringify(['CLOSE', id])); } catch { /* */ } res(all); };
-      const t = setTimeout(() => done(false), timeoutMs);
-      this.subs.set(id, { id, relays: new Set([relay]), filters: () => [filter], onEvent: e => { out.set(e.id, e); }, onEose: r => { if (r === relay) done(true); } });
-      try { c.ws!.send(JSON.stringify(['REQ', id, filter])); } catch { done(false); }
+      let chars = 0;
+      const done = (all: boolean) => { clearTimeout(quiet); clearTimeout(total); this.open.delete(end); this.subs.delete(id); try { c.ws?.send(JSON.stringify(['CLOSE', id])); } catch { /* */ } res(all); };
+      const end = () => done(false);
+      const total = setTimeout(end, RelayPool.PAGE_SECONDS * 1000);
+      let quiet = setTimeout(end, timeoutMs);
+      this.open.add(end);
+      this.subs.set(id, { id, relays: new Set([relay]), filters: () => [filter], onClosed: end, onEose: () => done(true), onEvent: e => {
+        out.set(e.id, e);
+        chars += typeof e.content === 'string' ? e.content.length : 0;
+        clearTimeout(quiet); quiet = setTimeout(end, timeoutMs);
+        if (out.size >= RelayPool.PAGE_EVENTS || chars >= RelayPool.PAGE_CHARS) end();
+      } });
+      try { c.ws!.send(JSON.stringify(['REQ', id, filter])); } catch { end(); }
     });
     return { events: [...out.values()], answered };
   }
 
-  /** A shorter answer is taken as complete: no relay's limit is this low. */
-  static readonly SHORT_PAGE = 10;
-  /** More pages than this are not read: someone is filling the relay. */
-  static readonly MAX_PAGES = 100;
-
   /**
-   * All stored events of one relay, newest first. A relay returns only so many per request (often 500) and doesn't say
-   * that there are more, so this asks for older ones until none are left. `until`: where to start (the newest if left
-   * out). Returns null when everything was read, else the `until` to go on from: the relay didn't answer, or `goOn` said no.
+   * All stored events of one relay, from the newest back. A relay returns only so many per request (often 500) and
+   * doesn't say that there are more, so this asks for older ones until an answer is empty. `until`: where to start (the
+   * newest if left out). Returns null when everything was read, else the `until` to go on from: the relay didn't
+   * answer, or `goOn` (asked before every request) said no.
+   *
+   * Where the next request starts is what decides whether mail is skipped. The oldest date of an answer can't be used:
+   * some relays also send events that are published while they answer, and a stranger can give one an old date. Then
+   * everything between would be skipped. Instead:
+   *   - Go on from the date a quarter into the answer, counted from its oldest event. As long as no more than that
+   *     quarter was slipped in, at least one event at or before that date came from the relay's own list.
+   *   - If that is no step (most of the answer is from one second), go on from the oldest event that came twice: an
+   *     event is published once, so it was slipped into at most one of the two answers.
+   *   - If that is no step either, and at most a quarter is new, the relay has no more to give from this second: pass it.
    */
   async readBack(relay: string, filter: Filter, each: (e: NostrEvent) => void | Promise<void>, { until = Infinity, goOn = () => true, timeoutMs = 8000 }: { until?: number; goOn?: () => boolean; timeoutMs?: number } = {}): Promise<number | null> {
-    let before = new Set<string>();
-    for (let page = 0; page < RelayPool.MAX_PAGES; page++) {
-      if (!goOn()) return until;
-      const { events, answered } = await this.stored(relay, Number.isFinite(until) ? { ...filter, until } : filter, timeoutMs);
-      if (!goOn()) return until;
-      const usable = events.filter(e => Number.isSafeInteger(e.created_at) && e.created_at <= until);
-      for (const e of usable) if (!before.has(e.id)) await each(e);
-      if (!answered) return until;
-      if (usable.length < RelayPool.SHORT_PAGE) return null;
-      const oldest = usable.reduce((t, e) => Math.min(t, e.created_at), Infinity);
-      // The next page starts with the second this one ended in, which may have been cut. If a whole page brings nothing new, go past it.
-      until = usable.some(e => !before.has(e.id)) ? oldest : oldest - 1;
-      before = new Set(usable.map(e => e.id));
+    const since = typeof filter.since === 'number' ? filter.since : 0;
+    const known = new Map<string, number>(); // id -> date; only those that can come again
+    let limit = 0; // 0: as many as the relay gives
+    const read = async (f: Filter) => {
+      const { events, answered } = await this.stored(relay, f, timeoutMs);
+      const page = events.filter(e => Number.isSafeInteger(e.created_at) && e.created_at <= until);
+      const fresh = page.filter(e => !known.has(e.id));
+      for (const e of fresh) { known.set(e.id, e.created_at); await each(e); }
+      return { page, fresh: new Set(fresh), answered };
+    };
+    while (goOn()) {
+      const { page, fresh, answered } = await read({ ...filter, ...(Number.isFinite(until) ? { until } : {}), ...(limit ? { limit } : {}) });
+      if (!answered) {
+        // Cut off: which part is missing is not known, as the order of arrival proves nothing. Ask for fewer from the
+        // same place; an answer that ends is what allows going on.
+        if (!page.length || limit === 1) return until;
+        limit = Math.max(1, page.length >> 1);
+        continue;
+      }
+      if (!page.length) return null;
+      const dates = page.map(e => e.created_at).sort((a, b) => a - b);
+      let next = dates[Math.min(Math.ceil(dates.length / 4), dates.length - 1)]!;
+      if (next >= until) next = page.reduce((t, e) => (fresh.has(e) ? t : Math.min(t, e.created_at)), until);
+      if (next < until) until = next;
+      else if (fresh.size <= page.length / 4) {
+        if (limit) { // our own smaller limit must not hide part of it
+          const { page: all, answered: ended } = await read({ ...filter, since: until, until });
+          if (!ended && !all.length) return until;
+        }
+        until--; // what the relay itself leaves out of one second can't be asked for
+      }
+      if (until < since) return null;
+      for (const [id, at] of known) if (at > until) known.delete(id);
     }
-    this.log({ ev: 'too_much_stored', relay, pages: RelayPool.MAX_PAGES });
-    return null;
+    return until;
   }
 
   close(): void {
     this.closed = true;
     for (const c of this.conns.values()) c.close();
+    for (const end of [...this.open]) end();
   }
 }

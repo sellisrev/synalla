@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Member } from '../src/member.ts';
@@ -386,4 +387,33 @@ test('an approval in the state file that can\'t be read is left out; the home st
   st.approvals.find(x => x.token === bad.token).rumor.tags = [null]; writeFileSync(path, JSON.stringify(st));
   const b = mk({ dir: one.dir }); assert.ok(b.events().some(e => e.ev === 'approvals_unreadable' && e.n === 1));
   assert.equal(await b.m.sendApproved(bad.token), null); assert.ok(await b.m.sendApproved(good.token)); b.m.pool.close();
+});
+
+// ---- another program holds the state file for a moment (Windows) ----
+
+/** Run with a renameSync that asks `fails` first: an error code, or nothing to let it through. */
+async function renaming(fails, f) {
+  const real = fs.renameSync; fs.renameSync = (...x) => { const code = fails(); if (code) throw Object.assign(new Error(code), { code }); real(...x); }; syncBuiltinESMExports();
+  try { await f(); } finally { fs.renameSync = real; syncBuiltinESMExports(); }
+}
+
+test('a state file that is held for a moment: the save waits and is done once', async () => {
+  const { m, dir } = mk(); let calls = 0;
+  await renaming(() => ['EPERM', 'EBUSY'][calls++], async () => m.setContacts([peer().pk]));
+  assert.equal(calls, 3); assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).contacts, m.st.contacts); m.pool.close();
+});
+
+test('a state file that stays held: the save throws, the old state is whole, and nothing is sent', async () => {
+  const { m, dir, out } = mk(), a = peer(), { token } = approved(m, a.pk), before = readFileSync(join(dir, 'state.json'), 'utf8'); let calls = 0;
+  await renaming(() => { calls++; return 'EACCES'; }, async () => { await assert.rejects(m.sendApproved(token), /EACCES/); });
+  assert.equal(calls, 10); assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), before); assert.equal(out.length, 0);
+  assert.ok(await m.sendApproved(token)); assert.equal(out.length, 1); m.pool.close();
+});
+
+test('another kind of error is not waited for, and a folder opened again during the wait is not written to', async () => {
+  const { m, dir } = mk(); let calls = 0;
+  await renaming(() => { calls++; return 'ENOSPC'; }, async () => { assert.throws(() => m.setContacts([]), /ENOSPC/); });
+  assert.equal(calls, 1); const before = readFileSync(join(dir, 'state.json'), 'utf8');
+  await renaming(() => { if (calls++ > 1) return; writeFileSync(join(dir, 'open.claim'), 'newer'); return 'EPERM'; }, async () => { assert.throws(() => m.setContacts([peer().pk]), /opened again/); });
+  assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), before); m.pool.close();
 });
