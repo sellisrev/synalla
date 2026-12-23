@@ -254,10 +254,10 @@ export class Approvals {
     return a.state;
   }
 
-  /** A message the owner said yes to, or can still answer: its id, its recipients, and those it was not taken out for yet. */
+  /** The message a token stands for, whatever was answered: its id, its recipients, and those it was not taken out for yet. */
   approved(token: unknown): { id: string; to: string[]; left: string[]; state: ApprovalState } | null {
     const a = typeof token === 'string' ? this.get(token) : undefined;
-    if (!a || !(a.state === 'yes' || a.state === 'used' || a.state === 'held' || a.state === 'open' || (a.state === 'expired' && a.left.length < a.to.length))) return null;
+    if (!a) return null;
     return { id: a.rumor.id, to: [...a.to], left: [...a.left], state: a.state };
   }
 

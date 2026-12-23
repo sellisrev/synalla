@@ -1210,7 +1210,9 @@ export class Member {
       (at === 'here' || at === 'waiting' || at === 'stopped' ? stopped : at === 'maybe' ? mayHaveLeft : left).push(t);
     }
     const other = this.approvals.elsewhere(token as string);
-    if (a.state === 'open' || card ? !mayHaveLeft.length && !copies.length && !other : a.state !== 'yes' && !stopped.length && !mayHaveLeft.length) return;
+    // A question that is over (answered with no, or expired unused) has nothing of its own to stop, but a later yes to the same message may have.
+    const over = a.state === 'no' || (a.state === 'expired' && a.left.length === a.to.length);
+    if (over ? !copies.length && !other : a.state === 'open' || card ? !mayHaveLeft.length && !copies.length && !other : a.state !== 'yes' && !stopped.length && !mayHaveLeft.length && !other) return;
     for (const k of copies) { delete this.st.pending[k]; delete this.st.aside?.[k]; }
     for (const [list, handed] of [[stopped, 'no'], [mayHaveLeft, 'maybe']] as const) for (const t of list) (this.st.takenBack ??= {})[`${a.id}:${t}`] = { first: nowSeconds(), handed };
     this.approvals.takeBack(token as string);

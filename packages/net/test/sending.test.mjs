@@ -230,6 +230,31 @@ async function heldAfterTry() {
   return { ...x, a, r, token, other, card: x.m.held()[0], hooks: x.m.hooks };
 }
 
+test('a no to a question that is already over stops what a later yes to the same message would send', async () => {
+  for (const before of ['received', 'no', 'expired', 'nothing']) for (const queued of [false, true]) {
+    const other = [], { m, out } = mk({ hooks: { onOther: (w, d) => other.push([w, d]) } }), a = peer(), r = note(m);
+    const one = m.approvals.ask(r, a.pk, 's'), { now } = Date;
+    if (before === 'received') { m.approve(one, true); await m.sendApproved(one); m.onAck(makeRumor({ kind: 8444, created_at: nowSeconds(), tags: [['e', r.id]], content: '' }, a.pk), a.pk); }
+    if (before === 'no') m.approve(one, false);
+    if (before === 'expired') Date.now = () => now() + 9 * 86400e3;
+    try {
+      const n = out.length, two = before === 'nothing' ? null : approved(m, a.pk, r).token;
+      if (queued && two) { m.inboxOf = async () => []; await m.sendApproved(two); }
+      other.length = 0; m.approve(one, false);
+      if (two && !(before === 'received' && queued)) assert.notEqual(m.approvals.view(two).state, 'yes', before);
+      m.inboxOf = async () => ['wss://relay.example']; if (two) await m.sendApproved(two); due(m); await m.retryPending();
+      assert.equal(out.length, n, `${before}, ${queued ? 'copy waiting' : 'not taken out yet'}: nothing more goes out`);
+      assert.equal(other.filter(([w]) => w === 'taken_back').length, two ? 1 : 0, 'and the owner is told, once, if there was something to stop');
+      m.approve(one, false); assert.equal(other.filter(([w]) => w === 'taken_back').length, two ? 1 : 0);
+    } finally { Date.now = now; m.stop(); }
+  }
+});
+
+test('a no to an expired question with nothing else to stop: the owner is not told that something was stopped', () => {
+  const other = [], { m } = mk({ hooks: { onOther: (w, d) => other.push([w, d]) } }), a = peer(), one = m.approvals.ask(note(m), a.pk, 's'), { now } = Date;
+  Date.now = () => now() + 9 * 86400e3; try { m.approve(one, false); assert.deepEqual(other, []); } finally { Date.now = now; m.stop(); }
+});
+
 test('a message a relay may have, held for a private value: the card says so, a yes sends the same wrap, a no says that it may have left', async () => {
   for (const restart of [false, true]) {
     const x = await heldAfterTry(); assert.match(x.card.summary, /may already have it/);
