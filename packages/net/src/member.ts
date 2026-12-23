@@ -1171,9 +1171,10 @@ export class Member {
    * served, who may have been (a relay was given the message but didn't confirm it) and who was. 'used': all had left.
    */
   approve(token: unknown, yes: unknown): string {
+    if (yes === false && this.approvals.current(token) !== token) return this.allowPrivate(token, false);
     if (yes === false) this.takeBack(token);
     const s = this.approvals.answer(token, yes);
-    this.saveAnswer(s === 'no');
+    this.saveAnswer(yes === false);
     this.log({ ev: 'approval_answer', state: s }); // never the token: an agent on this computer may read the log
     return s;
   }
@@ -1222,7 +1223,7 @@ export class Member {
   /** Where the copy for `t` is. `sealed`: it is still kept here and can be stopped. Used by a no and by the owner's screen alike. */
   private copyAt(id: string, t: string, notTaken: readonly string[]): { at: CopyAt; sealed: boolean } {
     const key = `${id}:${t}`, p = this.st.pending[key], copy = p?.unsent ? p : this.st.aside?.[key], f = this.st.failed[key], b = this.st.takenBack?.[key];
-    if (copy?.unsent) return { at: copy.unsent.tried === false ? 'here' : 'maybe', sealed: true };
+    if (copy?.unsent) return { at: copy.unsent.tried === false && b?.handed !== 'maybe' ? 'here' : 'maybe', sealed: true }; // an earlier copy may have left
     const at = this.st.delivered[key] ? 'received' : p || f?.handed === 'yes' ? 'relay' : (f && f.handed !== 'no') || b?.handed === 'maybe' ? 'maybe' : notTaken.includes(t) ? 'waiting' : b ? 'stopped' : f ? 'here' : 'maybe';
     return { at, sealed: false };
   }
@@ -1261,9 +1262,9 @@ export class Member {
    * sends it, once. A no after the yes works as in approve(). Never offer this to a model as a tool.
    */
   allowPrivate(token: unknown, yes: unknown): string {
-    if (yes === false) { this.takeBack(token); this.takeBack(token, true); }
+    if (yes === false) { token = this.approvals.current(token); this.takeBack(token); this.takeBack(token, true); }
     const s = this.withCards(() => this.approvals.allowPrivate(token, yes));
-    this.saveAnswer(s === 'no');
+    this.saveAnswer(yes === false);
     this.log({ ev: 'private_answer', state: s });
     return s;
   }

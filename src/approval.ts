@@ -67,6 +67,8 @@ export type HeldFrom = 'draft' | 'rule' | 'stopped';
 
 export interface Approval {
   token: string;
+  /** Tokens of earlier questions that this one replaced. */
+  formerly?: string[];
   fp: string;
   /** Sorted recipients the owner approved. */
   to: string[];
@@ -230,6 +232,7 @@ export class Approvals {
   /** Back to the owner under a new token, so that an answer to the earlier question can't count for this one. */
   private holdAgain(a: Approval, kinds: FoundKind[]): void {
     this.items.delete(a.token);
+    (a.formerly ??= []).push(a.token);
     a.token = randomHex(8); a.state = 'held'; a.kinds = kinds; delete a.allowed;
     this.items.set(a.token, a);
   }
@@ -259,6 +262,11 @@ export class Approvals {
     const a = typeof token === 'string' ? this.get(token) : undefined;
     if (!a) return null;
     return { id: a.rumor.id, to: [...a.to], left: [...a.left], state: a.state };
+  }
+
+  /** The token that took the place of this one, if the question was put to the owner again; else the same. Only a no may follow it: a yes is to what was shown. */
+  current(token: unknown): unknown {
+    return [...this.items.values()].find(a => typeof token === 'string' && a.formerly?.includes(token))?.token ?? token;
   }
 
   /** Whether another approval or card could still send this same message to one of the same people. */

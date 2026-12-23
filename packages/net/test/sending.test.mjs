@@ -255,6 +255,28 @@ test('a no to an expired question with nothing else to stop: the owner is not to
   Date.now = () => now() + 9 * 86400e3; try { m.approve(one, false); assert.deepEqual(other, []); } finally { Date.now = now; m.stop(); }
 });
 
+test('a no with a token whose question was put again under a new one stops the message; a yes with it does not count', async () => {
+  let list = []; const { m, dir, out } = mk({ hooks: { privateValues: () => list } }), a = peer(), b = peer(), r = note(m, 'Zieglergasse 41'), { token } = approved(m, [a.pk, b.pk], r);
+  m.inboxOf = async () => []; await m.send(a.pk, r); list = VALUE; await m.send(b.pk, r); list = [];
+  assert.equal(m.held().length, 1); assert.notEqual(m.held()[0].token, token); assert.equal(m.approve(token, true), 'unknown'); assert.equal(m.allowPrivate(token, true), 'unknown'); assert.equal(m.held().length, 1);
+  const again = mk({ dir: crash(dir) }).m; for (const [x, no] of [[m, 'approve'], [again, 'allowPrivate']]) {
+    assert.equal(x[no](token, false), 'no'); assert.equal(x.held().length, 0); assert.deepEqual(Object.keys(x.st.pending), []); x.inboxOf = async () => ['wss://relay.example']; due(x); await x.retryPending(); }
+  assert.equal(out.length, 0); m.stop(); again.stop();
+});
+
+test('a no after the deadline whose save fails is at risk too, and saved again', async () => {
+  const { m } = mk(), a = peer(), { token } = approved(m, a.pk), { now } = Date, { writeState } = m;
+  Date.now = () => now() + 9 * 86400e3; m.writeState = () => { throw new Error('disk full'); };
+  try { assert.throws(() => m.approve(token, false)); assert.equal(m.noAtRisk(), true); assert.throws(() => m.allowPrivate(token, false)); } finally { Date.now = now; m.writeState = writeState; m.stop(); }
+});
+
+test('a message that may have left stays so after a new yes and a new no', async () => {
+  const told = [], { m } = mk({ hooks: { onOther: (w, d) => told.push(d) } }), a = peer(), r = note(m), one = approved(m, a.pk, r), { publish } = m.pool;
+  m.pool.publish = async (...y) => (await publish(...y)).map(v => ({ ...v, ok: false })); await m.sendApproved(one.token); m.pool.publish = publish; m.approve(one.token, false);
+  assert.deepEqual(told.at(-1).mayHaveLeft, [a.pk]); const two = approved(m, a.pk, r); m.inboxOf = async () => []; await m.sendApproved(two.token); m.approve(two.token, false);
+  assert.deepEqual([told.at(-1).stopped, told.at(-1).mayHaveLeft], [[], [a.pk]]); assert.ok(m.outgoing().every(o => o.copies.every(c => c.at === 'maybe'))); m.stop();
+});
+
 test('a message a relay may have, held for a private value: the card says so, a yes sends the same wrap, a no says that it may have left', async () => {
   for (const restart of [false, true]) {
     const x = await heldAfterTry(); assert.match(x.card.summary, /may already have it/);
